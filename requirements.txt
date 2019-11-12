@@ -1,0 +1,4 @@
+# dependencies of the db_core portion
+ae_core
+ae_console
+ae_lockname
