@@ -2,16 +2,47 @@
 database connection and data manipulation base class
 ====================================================
 
-This module is providing connection, data selection and manipulation helper methods for databases with
-a :pep:`Python DB API-compliant driver <249>`.
+This module is providing generic connection, data selection and manipulation helper methods
+and an easy-to-use interface for your applications, that allows your application to switch
+between database dynamically - simply by changing the configuration files of your application.
 
-The :class:`DbBase` class allows you to write all the bind variables in your sql queries in the
-:pep:`named parameter style <249/#paramstyle>`. If your database driver is only supporting the
-`pyformat` parameter style, then the query will be automatically converted.
 
-The base class provided by this module cannot be instantiated directly because it is missing
-the implementation of its :meth:`~DbBase.connect` method. Instead use this class as base
-for to connect to any compatible database (by overwriting the :meth:`~DbBase.connect` method).
+basic usage
+-----------
+
+The abstract base class :class:`DbBase` allows you to implement a db-specific class with few
+lines of code. Simply inherit from :class:`DbBase` and implement a :meth:`~DbBase.connect`
+method that is setting the ``conn`` attribute to a :pep:`Python DB API <249>` compatible
+connection object::
+
+    class SpecificDb(DbBase):
+        def connect(self) -> str:
+           self.conn = SpecificConnection(self.credentials, self.features, ...)
+           return self.last_err_msg
+
+Your class SpecificDb does inherit useful methods for to execute :meth:`INSERT <DbBase.insert>`,
+:meth:`DELETE <DbBase.delete>`, :meth:`UPDATE <DbBase.update>` and :meth:`UPSERT <DbBase.upsert>`
+commands, :meth:`SELECT <DbBase.select>` queries and for to call :meth:`stored procedures <DbBase.call_proc>`.
+
+.. hint::
+    Check the :mod:`.db_pg2` module as an example of an implementation of a specific database class
+    (in this case for Postgres).
+
+
+bind variables format
+---------------------
+
+Bind variables in your sql queries have to be formatted in the
+:pep:`named parameter style <249>/#paramstyle`. If your database driver is only supporting the
+`pyformat` parameter style, then overload the __init__ method and set the :attr:`~DbBase.param_style`
+to ``'pyformat'`` and all sql query strings will be automatically converted by :class:`DbBase`
+before they get sent to the database::
+
+    class SpecificDb(DbBase):
+        def __init__(self, ...)
+            self.param_style = 'pyformat'
+        ...
+
 """
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -20,14 +51,13 @@ from ae.core import DEBUG_LEVEL_ENABLED             # type: ignore  # for mypy
 from ae.console import ConsoleApp                   # type: ignore  # for mypy
 from ae.lockname import NamedLocks                  # type: ignore  # for mypy
 
-__version__ = '0.0.1'
+__version__ = '0.0.2'
 
 
-NAMED_BIND_VAR_PREFIX: str = ':'        #: prefix character used for to mark a bind variable in a sql query
+NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
 CHK_BIND_VAR_PREFIX: str = "CV_"
-""" additional bind variable prefix, for to allow new/different value in SET clause and old value in WHERE clause for
-same column/-name. This prefix gets added to bind variables in filters/chk_values and extra where clauses.
-(:meth:`~DbBase._adapt_sql` would not work with suffix). """
+""" bind variable name prefix, for to allow for same column/-name a new/separate value in e.g. the SET clause and
+an old value in the WHERE clause. Gets added to bind variables in filters/chk_values and extra where clauses. """
 
 
 def _normalize_col_values(col_values: Dict[str, Any]) -> Dict[str, Any]:
@@ -39,17 +69,18 @@ def _normalize_col_values(col_values: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class DbBase:
-    """ Base class for the `ae` namespace database layer classes. """
+    """ abstract base class for the `ae` namespace database layer classes. """
     def __init__(self, console_app: ConsoleApp, credentials: Dict[str, str], features: Sequence[str] = ()):
         """ create instance of generic database object (base class for real database like e.g. postgres or oracle).
 
         :param console_app: ConsoleApp instance of the application using this database.
         :param credentials: dict with account credentials ('CredItems' cfg), including User=user name, Password=user
                             password and DSN=database name and optionally host address (separated with a @ character).
-        :param features:    optional list of features (currently not used for databases).
+        :param features:    optional list of features (currently not used by this base class).
         """
-        self.console_app = console_app
-        self._features = features
+        self.console_app = console_app      #: app instance using this database
+        self.credentials = credentials      #: database credentials
+        self.features = features            #: database features
 
         user = credentials.get('User')
         password = credentials.get('Password')
@@ -64,7 +95,7 @@ class DbBase:
         self.curs = None                    #: database driver cursor
         self.last_err_msg: str = ""         #: last database error message
 
-        self._param_style: str = 'named'    #: database driver bind variable/parameter style
+        self.param_style: str = 'named'     #: database driver bind variable/parameter style
 
     def _adapt_sql(self, sql: str, bind_vars: Dict[str, Any]) -> str:
         """ replace the parameter style of bind variables from `pyformat` into `named`.
@@ -76,8 +107,8 @@ class DbBase:
         .. _sql-parameter-style:
 
         .. note::
-            For database drivers - like psycopg2 - that are only providing the `pyformat` parameter style syntax
-            (in the format %(bind_var)s) the sql query string will be adapted, by converting all bind variables
+            For database drivers - like psycopg2 - that are support only the `pyformat` parameter style syntax
+            (in the format ``%(bind_var)s``) the sql query string will be adapted, by converting all bind variables
             from the parameter style `named` into `pyformat`.
 
             The returned query will be unchanged for all other database drivers (that are directly supporting
@@ -85,7 +116,7 @@ class DbBase:
 
         """
         new_sql = sql
-        if self._param_style == 'pyformat':
+        if self.param_style == 'pyformat':
             for key in bind_vars.keys():
                 new_sql = new_sql.replace(NAMED_BIND_VAR_PREFIX + key, '%(' + key + ')s')
         return new_sql
@@ -131,16 +162,17 @@ class DbBase:
 
         :param chk_values:          dict with column_name: value items, used for to filter/restrict the resulting rows.
 
-                                    If this dict
-                                    is empty then the first item of the :paramref:`~_rebind.extra_bind` dict will
-                                    be used as filter. No filter will be applied if :paramref:`~_rebind.extra_bind`
-                                    is also empty.
-
-                                    This method compiles this dict into a sql WHERE clause, which gets merged
-                                    with the sql text passed in the :paramref:`~_rebind.where_group_order`
-                                    argument. The names of the sql parameters and related bind variables
-                                    are build from column names of the dict, prefixed with
+                                    This method compiles this dict into a sql WHERE clause expression. If
+                                    you also passed additional sql clauses into the
+                                    :paramref:`~_rebind.where_group_order` then it will be merged with the
+                                    compiled expression. The names of the sql parameters and related bind variables
+                                    are build from the column names/keys of this dict, and will be prefixed with
                                     :data:`CHK_BIND_VAR_PREFIX`.
+
+                                    Passing None or a empty dict to this and to the :paramref:`~_rebind.extra_bind`
+                                    arguments will disable any filtering. If only this argument is None/empty
+                                    then the first item of the :paramref:`~_rebind.extra_bind` dict will
+                                    be used as filter.
         :param where_group_order:   sql part with optional WHERE/GROUP/ORDER clauses (the part after the WHERE),
                                     including bind variables in the :ref:`named parameter style <sql-parameter-style>`.
         :param bind_vars:           dict with bind variables (variable name has to be prefixed
@@ -356,7 +388,7 @@ class DbBase:
                                     This string can include additional WHERE expressions with extra bind variables,
                                     ORDER BY and GROUP BY expressions. These special/extra bind variables have to be
                                     specified in the :paramref:`~.upsert.bind_vars` argument and have to be
-                                    prefixed with the string 'CV_' in the WHERE clause (see also the
+                                    prefixed with the string `'CV_'` in the WHERE clause (see also the
                                     :data:`CHK_BIND_VAR_PREFIX` data constant in this module).
         :param bind_vars:           dict of extra bind variables (key=variable name, value=value).
         :param hints:               optional SELECT optimization hint string.
@@ -384,7 +416,7 @@ class DbBase:
                                     This string can include additional WHERE expressions with extra bind variables,
                                     ORDER BY and GROUP BY expressions. These special/extra bind variables have to be
                                     specified in the :paramref:`~.upsert.bind_vars` argument and have to be
-                                    prefixed with the string 'CV_' (see also the :data:`CHK_BIND_VAR_PREFIX`
+                                    prefixed with the string `'CV_'` (see also the :data:`CHK_BIND_VAR_PREFIX`
                                     data constant in this module).
         :param bind_vars:           dict of extra bind variables (key=variable name, value=value).
         :param commit:              bool value to specify if commit should be done. Pass True to commit.
@@ -424,13 +456,13 @@ class DbBase:
                                     This string can include additional WHERE expressions with extra bind variables,
                                     ORDER BY and GROUP BY expressions. These special/extra bind variables have to be
                                     specified in the :paramref:`~.upsert.bind_vars` argument and have to be
-                                    prefixed with the string 'CV_' in the query string (see also the
+                                    prefixed with the string `'CV_'` in the query string (see also the
                                     :data:`CHK_BIND_VAR_PREFIX` data constant in this module).
         :param bind_vars:           dict of extra bind variables (key=variable name, value=value).
         :param returning_column:    name of column which value will be returned by next fetch_all/fetch_value() call.
         :param commit:              bool value to specify if commit should be done. Pass True to commit record changes.
         :param locked_cols:         list of column names not be overwritten on update of column value is not empty.
-        :param multiple_row_update  allow update of multiple records with the same chk_values.
+        :param multiple_row_update: allow update of multiple records with the same chk_values.
         :return:                    last error message or empty string if no errors occurred.
         """
         _normalize_col_values(col_values)

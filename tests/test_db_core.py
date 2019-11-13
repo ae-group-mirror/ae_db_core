@@ -108,12 +108,12 @@ class TestDbBaseUnconnected:
         assert db.conn is None
         assert db.curs is None
         assert db.last_err_msg == ""
-        assert db._param_style == 'named'
+        assert db.param_style == 'named'
 
     def test_adapt_sql(self, db):
         sql = "SELECT a FROM b WHERE c > :d"
         assert db._adapt_sql(sql, dict(d=1)) == sql
-        db._param_style = 'pyformat'
+        db.param_style = 'pyformat'
         assert db._adapt_sql(sql, dict(d=1)) == "SELECT a FROM b WHERE c > %(d)s"
         assert db.last_err_msg == ""
 
