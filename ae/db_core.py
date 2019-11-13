@@ -51,7 +51,7 @@ from ae.core import DEBUG_LEVEL_ENABLED             # type: ignore  # for mypy
 from ae.console import ConsoleApp                   # type: ignore  # for mypy
 from ae.lockname import NamedLocks                  # type: ignore  # for mypy
 
-__version__ = '0.0.2'
+__version__ = '0.0.3'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -74,17 +74,23 @@ class DbBase:
         """ create instance of generic database object (base class for real database like e.g. postgres or oracle).
 
         :param console_app: ConsoleApp instance of the application using this database.
-        :param credentials: dict with account credentials ('CredItems' cfg), including User=user name, Password=user
-                            password and DSN=database name and optionally host address (separated with a @ character).
+        :param credentials: dict with account credentials ('CredItems' cfg), including:
+
+                            * **User** : user name
+                            * **Password** : user password
+                            * **DSN** : database name and optionally host address (separated with a @ character)
+
+                            These 3 keys can also be specified in lower-case characters.
+
         :param features:    optional list of features (currently not used by this base class).
         """
         self.console_app = console_app      #: app instance using this database
         self.credentials = credentials      #: database credentials
         self.features = features            #: database features
 
-        user = credentials.get('User')
-        password = credentials.get('Password')
-        dsn = credentials.get('DSN')
+        user = credentials.get('User') or credentials.get('user')
+        password = credentials.get('Password') or credentials.get('password')
+        dsn = credentials.get('DSN') or credentials.get('dsn')
         assert user and password, f"db.py/DbBase has empty user name ({user}) and/or password"
         self.usr: str = user                #: database user name
         self.pwd = password                 #: database user password
