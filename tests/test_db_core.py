@@ -83,18 +83,20 @@ class XxDb(DbBase):
 DB_USER = 'db_user'
 DB_PASSWORD = 'db_password'
 DB_DSN = 'db_dsn'
+CREDENTIALS = dict(User=DB_USER, Password=DB_PASSWORD, DSN=DB_DSN)
+FEATURES = ["flag", "strVal='strVal'", "intVal=369"]
 
 
 @pytest.fixture
 def db(cons_app):
     """ Python DB API base DB stub/spy """
-    return DbBase(cons_app, dict(User=DB_USER, Password=DB_PASSWORD, DSN=DB_DSN))
+    return DbBase(cons_app, CREDENTIALS, FEATURES)
 
 
 @pytest.fixture
 def xx(cons_app):
     """ Python DB API connected DB stub/spy """
-    ret = XxDb(cons_app, dict(User=DB_USER, Password=DB_PASSWORD, DSN=DB_DSN))
+    ret = XxDb(cons_app, CREDENTIALS, FEATURES)
     ret.connect()
     return ret
 
@@ -102,8 +104,10 @@ def xx(cons_app):
 class TestDbBaseUnconnected:
     def test_init(self, db):
         assert isinstance(db.console_app, ConsoleApp)
-        assert db.usr == DB_USER
-        assert db.pwd == DB_PASSWORD
+        assert db.credentials == CREDENTIALS
+        assert db.features == FEATURES
+        assert db.credentials['User'] == DB_USER
+        assert db.credentials['Password'] == DB_PASSWORD
         assert db.dsn == DB_DSN
         assert db.conn is None
         assert db.curs is None
@@ -214,6 +218,26 @@ class TestDbBaseUnconnected:
     def test_connect_ex_cov(self, db):
         with pytest.raises(NotImplementedError):
             db.connect()
+
+    def test_connect_kwargs_is_copy(self, db):
+        assert db.connect_kwargs() is not CREDENTIALS
+
+    def test_connect_kwargs_has_credentials(self, db):
+        cka = db.connect_kwargs()
+        for key, val in db.credentials.items():
+            key = key.lower()
+            assert key in cka
+            assert cka[key] == val
+
+    def test_connect_kwargs_has_feats(self, db):
+        cka = db.connect_kwargs()
+        for feat in db.features:
+            if feat:
+                key_val = feat.split('=', maxsplit=1)
+                key = key_val[0].lower()
+                assert key in cka
+                val = cka[key]
+                assert val == eval(key_val[1]) if len(key_val) > 1 else True
 
     def test_cursor_description_no_curs_cov(self, db):
         assert db.cursor_description() is None

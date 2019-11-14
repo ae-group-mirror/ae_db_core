@@ -47,11 +47,11 @@ before they get sent to the database::
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ae.core import DEBUG_LEVEL_ENABLED             # type: ignore  # for mypy
+from ae.core import DEBUG_LEVEL_ENABLED, try_eval   # type: ignore  # for mypy
 from ae.console import ConsoleApp                   # type: ignore  # for mypy
 from ae.lockname import NamedLocks                  # type: ignore  # for mypy
 
-__version__ = '0.0.3'
+__version__ = '0.0.4'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -70,32 +70,36 @@ def _normalize_col_values(col_values: Dict[str, Any]) -> Dict[str, Any]:
 
 class DbBase:
     """ abstract base class for the `ae` namespace database layer classes. """
+    instances: int = 0
+
     def __init__(self, console_app: ConsoleApp, credentials: Dict[str, str], features: Sequence[str] = ()):
         """ create instance of generic database object (base class for real database like e.g. postgres or oracle).
 
         :param console_app: ConsoleApp instance of the application using this database.
-        :param credentials: dict with account credentials ('CredItems' cfg), including:
+        :param credentials: dict with database driver specific account credentials, like e.g.:
 
-                            * **User** : user name
-                            * **Password** : user password
-                            * **DSN** : database name and optionally host address (separated with a @ character)
+                            * **user** : user name
+                            * **password** : user password
+                            * **dsn** : database source name
+                            * **host** : database server host name or IP address
+                            * **port**: database server port number
 
-                            These 3 keys can also be specified in lower-case characters.
+                            The database drivers are using defaults for some of these credentials, if they are
+                            not specified. The mandatory credentials can differ for different database drivers.
+                            Most of them need at least a user name and password.
 
-        :param features:    optional list of features (currently not used by this base class).
+        :param features:    optional list of features. Features will also be passed to the database driver.
+                            The main differences to credentials are that a feature without any value will be
+                            interpreted as boolean True and that features can have any value that can be
+                            specified as a literal (like int or even datetime).
         """
+        DbBase.instances += 1
         self.console_app = console_app      #: app instance using this database
         self.credentials = credentials      #: database credentials
         self.features = features            #: database features
 
-        user = credentials.get('User') or credentials.get('user')
-        password = credentials.get('Password') or credentials.get('password')
         dsn = credentials.get('DSN') or credentials.get('dsn')
-        assert user and password, f"db.py/DbBase has empty user name ({user}) and/or password"
-        self.usr: str = user                #: database user name
-        self.pwd = password                 #: database user password
-        assert dsn and isinstance(dsn, str), f"db.py/DbBase() has invalid dsn argument {dsn}"
-        self.dsn = dsn                      #: database data source name
+        self.dsn = dsn if dsn and isinstance(dsn, str) else f"DbBase{DbBase.instances}"     #: database data source name
 
         self.conn = None                    #: database driver connection
         self.curs = None                    #: database driver cursor
@@ -258,8 +262,21 @@ class DbBase:
         return self.last_err_msg
 
     def connect(self):
-        """ abstract method - raising NotImplementedError on call """
+        """ abstract method - raising NotImplementedError on call. """
         raise NotImplementedError
+
+    def connect_kwargs(self) -> Dict[str, Any]:
+        """ merges self.credentials with self.features into a connections argument dict.
+
+        :return:    new dict with all items from self.credentials and then extended with all entries of self.features.
+                    Credential values are always of type str, only features can be of any type. Features without
+                    a specified value are set True. All keys of the returned dict will be in lower-case.
+        """
+        conn_dict = {k.lower(): v for k, v in self.credentials.items()}
+        for feat in [_ for _ in self.features if _]:
+            key_val = feat.split('=', maxsplit=1)
+            conn_dict[key_val[0].lower()] = try_eval(key_val[1]) if len(key_val) > 1 else True
+        return conn_dict
 
     def cursor_description(self) -> Optional[str]:
         """ return description text if opened cursor or None if cursor is closed or not yet opened. """
