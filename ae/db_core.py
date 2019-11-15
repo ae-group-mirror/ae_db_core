@@ -69,7 +69,7 @@ from ae.core import (                               # type: ignore
 from ae.console import ConsoleApp                   # type: ignore  # for mypy
 from ae.lockname import NamedLocks                  # type: ignore  # for mypy
 
-__version__ = '0.0.6'
+__version__ = '0.0.7'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -455,11 +455,12 @@ class DbBase:
             sql += " RETURNING " + returning_column
         return self.execute_sql(sql, commit=commit, bind_vars=col_values)
 
-    def select(self, from_join: str, cols: Sequence[str] = (), chk_values: Optional[Dict[str, Any]] = None,
+    def select(self, from_join: str = "", cols: Sequence[str] = (), chk_values: Optional[Dict[str, Any]] = None,
                where_group_order: str = '', bind_vars: Optional[Dict[str, Any]] = None, hints: str = '') -> str:
         """ execute a SELECT query against a database table.
 
         :param from_join:           name(s) of the involved database table(s), optional with JOIN clause(s).
+                                    Passing an empty string results in a SELECT statement without the FROM keyword.
         :param cols:                sequence of the column names that will be selected and included in the resulting
                                     data-rows.
         :param chk_values:          dict of column names/values for to identify selected record(s).
@@ -478,7 +479,9 @@ class DbBase:
         if not cols:
             cols = list('*')
         chk_values, where_group_order, bind_vars = _rebind(chk_values, where_group_order, bind_vars)
-        sql = f"SELECT {hints} {','.join(cols)} FROM {from_join} WHERE {where_group_order}"
+        if from_join:
+            from_join = " FROM " + from_join
+        sql = f"SELECT {hints} {','.join(cols)}{from_join} WHERE {where_group_order}"
         return self.execute_sql(sql, bind_vars=bind_vars)
 
     def update(self, table_name: str, col_values: Dict[str, Any], chk_values: Optional[Dict[str, Any]] = None,
