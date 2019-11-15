@@ -47,11 +47,12 @@ before they get sent to the database::
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ae.core import DEBUG_LEVEL_ENABLED, try_eval   # type: ignore  # for mypy
+from ae.core import (                               # type: ignore
+    DEBUG_LEVEL_ENABLED, DEBUG_LEVEL_DISABLED, DEBUG_LEVEL_VERBOSE, HIDDEN_CREDENTIALS, try_eval)
 from ae.console import ConsoleApp                   # type: ignore  # for mypy
 from ae.lockname import NamedLocks                  # type: ignore  # for mypy
 
-__version__ = '0.0.4'
+__version__ = '0.0.5'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -107,6 +108,22 @@ class DbBase:
 
         self.param_style: str = 'named'     #: database driver bind variable/parameter style
 
+    def __repr__(self) -> str:
+        """ representation string of this :class:`DbBase` instance.
+
+        :return: representation string of this instance.
+        """
+        ret = self.dsn
+        if self.last_err_msg:
+            ret += "!" + self.last_err_msg
+        if self.console_app.debug_level != DEBUG_LEVEL_DISABLED:
+            cre = self.credentials
+            ret += "&" + repr(cre if self.console_app.debug_level >= DEBUG_LEVEL_VERBOSE else
+                              {k: v for k, v in cre.items() if k.lower() not in HIDDEN_CREDENTIALS})
+            ret += "_" + repr(self.features)
+            ret += "@" + repr(self.console_app.app_name)
+        return ret
+
     def _adapt_sql(self, sql: str, bind_vars: Dict[str, Any]) -> str:
         """ replace the parameter style of bind variables from `pyformat` into `named`.
 
@@ -135,9 +152,9 @@ class DbBase:
         """ allow sub-class to create Python DB API-conform database driver cursor """
         try:
             self.curs = self.conn.cursor()
-            self.console_app.dpo(f"{self.dsn}: database cursor created.")
+            self.console_app.dpo(f"_create_cursor(): database cursor created for {self}")
         except Exception as ex:
-            self.last_err_msg = f"{self.dsn}._create_cursor() error: {ex}"
+            self.last_err_msg = f"_create_cursor() error: {ex} for {self}"
 
     @staticmethod
     def _prepare_in_clause(sql: str, bind_vars: Optional[Dict[str, Any]] = None,
@@ -229,12 +246,12 @@ class DbBase:
         """
         self.last_err_msg = ""
         try:
-            assert self.curs is not None, f"call_proc(): {self.dsn} cursor is not initialized"
+            assert self.curs is not None, f"call_proc(): cursor is not initialized for {self}"      # mypy
             ret = self.curs.callproc(proc_name, proc_args)
             if ret_dict is not None:
                 ret_dict['return'] = ret
         except Exception as ex:
-            self.last_err_msg = f"{self.dsn} call_proc error: {ex}"
+            self.last_err_msg = f"call_proc() error: {ex} for {self}"
         return self.last_err_msg
 
     def close(self, commit: bool = True) -> str:
@@ -253,12 +270,12 @@ class DbBase:
                 if self.curs:
                     self.curs.close()
                     self.curs = None
-                    self.console_app.dpo(f"{self.dsn} cursor closed")
+                    self.console_app.dpo(f"close(): cursor closed for {self}")
                 self.conn.close()
                 self.conn = None
-                self.console_app.dpo(f"{self.dsn} connection closed")
+                self.console_app.dpo(f"close(): connection closed for {self}")
             except Exception as ex:
-                self.last_err_msg += f"{self.dsn} close error: {ex}"
+                self.last_err_msg += f"close() error: {ex} for {self}"
         return self.last_err_msg
 
     def connect(self):
@@ -292,11 +309,11 @@ class DbBase:
         self.last_err_msg = ""
         rows: Sequence = list()
         try:
-            assert self.curs is not None, f"fetch_all(): {self.dsn} cursor is not initialized"
+            assert self.curs is not None, f"fetch_all(): cursor is not initialized for {self}"      # mypy
             rows = self.curs.fetchall()
-            self.console_app.dpo(f"{self.dsn}.fetch_all(), 1st of {len(rows)} recs: {rows[:1]}")
+            self.console_app.dpo(f"fetch_all(), 1st of {len(rows)} recs: {rows[:1]} for {self}")
         except Exception as ex:
-            self.last_err_msg = f"{self.dsn}.fetch_all() exception: {ex}"
+            self.last_err_msg = f"fetch_all() exception: {ex} for {self}"
             self.console_app.po(self.last_err_msg)
         return rows
 
@@ -309,15 +326,15 @@ class DbBase:
         self.last_err_msg = ""
         val = None
         try:
-            assert self.curs is not None, f"fetch_value(): {self.dsn} cursor is not initialized"
+            assert self.curs is not None, f"fetch_value(): cursor is not initialized for {self}"        # mypy
             values = self.curs.fetchone()
             if values:
                 val = values[col_idx]
-            self.console_app.dpo(f"{self.dsn}.fetch_value() retrieved values: {values}[{col_idx}]={val!r}")
+            self.console_app.dpo(f"fetch_value() retrieved values: {values}[{col_idx}]={val!r} for {self}")
         except Exception as ex:
-            assert self.curs is not None, f"fetch_value()-EXCEPT: {self.dsn} cursor is not initialized"
+            assert self.curs is not None, f"fetch_value()-EXCEPT: cursor is not initialized for {self}"
             self.last_err_msg = \
-                f"{self.dsn}.fetch_value()[{col_idx}] exception: {ex}; status message={self.curs.statusmessage}"
+                f"fetch_value()[{col_idx}] exception: {ex}; status message={self.curs.statusmessage} for {self}"
             self.console_app.po(self.last_err_msg)
         return val
 
@@ -340,21 +357,21 @@ class DbBase:
             sql, bind_vars = self._prepare_in_clause(sql, bind_vars)
             sql = self._adapt_sql(sql, bind_vars)
             try:
-                assert self.curs is not None, f"execute_sql(): {self.dsn} cursor is not initialized"
+                assert self.curs is not None, f"execute_sql(): cursor is not initialized for {self}"    # mypy
                 if bind_vars:
                     self.curs.execute(sql, bind_vars)
                 else:
                     # if no bind vars then call without for to prevent error "'dict' object does not support indexing"
                     # .. in scripts with the % char (like e.g. dba_create_audit.sql)
                     self.curs.execute(sql)
-                assert self.conn is not None, f"execute_sql(): {self.dsn} connection is not initialized"
+                assert self.conn is not None, f"execute_sql(): connection is not initialized for {self}"    # mypy
                 if commit:
                     self.conn.commit()
-                self.console_app.dpo(f"{self.dsn}.execute_sql({sql}, {bind_vars}) {action}")
-                self.console_app.dpo(f"..    {action} rows={self.curs.rowcount} desc:{self.curs.description}")
+                self.console_app.dpo(f"execute_sql({sql}, {bind_vars}) {action} rows={self.curs.rowcount}"
+                                     f" desc:{self.curs.description} for {self}")
 
             except Exception as ex:
-                self.last_err_msg += f"{self.dsn}.execute_sql() {action} error={ex}; {sql}, {bind_vars}"
+                self.last_err_msg += f"execute_sql() {action} error={ex}; {sql}, {bind_vars} for {self}"
 
         if self.console_app.debug_level >= DEBUG_LEVEL_ENABLED and self.last_err_msg:
             self.console_app.po(self.last_err_msg)
@@ -376,7 +393,7 @@ class DbBase:
         chk_values, where_group_order, bind_vars = self._rebind(chk_values, where_group_order, bind_vars)
         sql = f"DELETE FROM {table_name} WHERE {where_group_order}"
 
-        assert chk_values is not None, f"delete(): {self.dsn} chk_values cannot be None"    # mypy
+        assert chk_values is not None, f"delete(): chk_values cannot be None for {self}"    # mypy
         with self.thread_lock_init(table_name, chk_values):
             self.execute_sql(sql, commit=commit, bind_vars=bind_vars)
 
@@ -457,7 +474,7 @@ class DbBase:
         if where_group_order:
             sql += " WHERE " + where_group_order
 
-        assert chk_values is not None, f"update(): {self.dsn} chk_values cannot be None (passed col_values)"    # mypy
+        assert chk_values is not None, f"update(): chk_values cannot be None (passed col_values) for {self}"    # mypy
         with self.thread_lock_init(table_name, chk_values):
             self.execute_sql(sql, commit=commit, bind_vars=bind_vars)
 
@@ -506,8 +523,8 @@ class DbBase:
                         col_values.update(chk_values)
                         self.insert(table_name, col_values, returning_column=returning_column, commit=commit)
                     else:               # count not in (0, 1) and multi_row_update ==
-                        self.last_err_msg = f"{self.dsn}.upsert(): SELECT COUNT(*) returned {count}; args={table_name}"\
-                                            f", {col_values}, {chk_values}, {where_group_order}, {bind_vars}"
+                        self.last_err_msg = f"upsert(): SELECT COUNT(*) returned {count}; args={table_name}, " \
+                                            f"{col_values}, {chk_values}, {where_group_order}, {bind_vars} for {self}"
         return self.last_err_msg
 
     def commit(self, reset_last_err_msg: bool = False) -> str:
@@ -520,11 +537,11 @@ class DbBase:
             self.last_err_msg = ""
 
         try:
-            assert self.conn is not None, f"rollback(): {self.dsn} connection is not initialized"
+            assert self.conn is not None, f"rollback(): connection is not initialized for {self}"   # mypy
             self.conn.commit()
-            self.console_app.dpo(f"{self.dsn}.commit()")
+            self.console_app.dpo(f"commit() on {self}")
         except Exception as ex:
-            self.last_err_msg = f"{self.dsn} commit error: {ex}"
+            self.last_err_msg = f"commit() error: {ex} for {self}"
 
         return self.last_err_msg
 
@@ -538,11 +555,11 @@ class DbBase:
             self.last_err_msg = ""
 
         try:
-            assert self.conn is not None, f"rollback(): {self.dsn} connection is not initialized"
+            assert self.conn is not None, f"rollback(): connection is not initialized for {self}"   # mypy
             self.conn.rollback()
-            self.console_app.dpo(f"{self.dsn}.rollback()")
+            self.console_app.dpo(f"rollback() on {self}")
         except Exception as ex:
-            self.last_err_msg = f"{self.dsn} rollback error: {ex}"
+            self.last_err_msg = f"rollback() error: {ex} for {self}"
 
         return self.last_err_msg
 
@@ -551,7 +568,7 @@ class DbBase:
 
         :return:    the number of affected rows of the last query.
         """
-        assert self.curs is not None, f"get_row_count(): {self.dsn} cursor is not initialized"
+        assert self.curs is not None, f"get_row_count(): cursor is not initialized for {self}"      # mypy
         return self.curs.rowcount
 
     def selected_column_names(self) -> List[str]:
