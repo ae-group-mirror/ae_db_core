@@ -5,7 +5,9 @@ from ae.core import DEBUG_LEVEL_ENABLED
 from ae.console import ConsoleApp
 from ae.lockname import NamedLocks
 
-from ae.db_core import DbBase, NAMED_BIND_VAR_PREFIX, CHK_BIND_VAR_PREFIX
+# noinspection PyProtectedMember
+from ae.db_core import (
+    CHK_BIND_VAR_PREFIX, NAMED_BIND_VAR_PREFIX, connect_args_from_params, _prepare_in_clause, _rebind, DbBase)
 
 
 PROC_NAME = 'PROC_NAME'
@@ -76,7 +78,7 @@ class XxDb(DbBase):
     def connect(self):
         """ DB.connect """
         self.conn = XxConn()
-        self._create_cursor()
+        self.create_cursor()
         return self.last_err_msg
 
 
@@ -101,6 +103,120 @@ def xx(cons_app):
     return ret
 
 
+class TestHelpers:
+    def test_connect_args_from_params_empty(self):
+        params = dict()
+        credentials, features = connect_args_from_params(params)
+        assert isinstance(credentials, dict)
+        assert len(credentials) == 0
+        assert isinstance(features, list)
+        assert len(features) == 0
+
+    def test_connect_args_from_params_feat_empty(self):
+        params = dict(user='user', password='password')
+        credentials, features = connect_args_from_params(params)
+        assert len(credentials) == 2
+        assert credentials['user'] == 'user'
+        assert credentials['password'] == 'password'
+        assert len(features) == 0
+
+    def test_connect_args_from_params_types(self, db):
+        params = dict(intVal=123, strVal='string', trueVal=True, falseVal=False, byteVal=b'bytes')
+        credentials, features = connect_args_from_params(params)
+        assert len(credentials) == 1
+        assert credentials['strVal'] == 'string'
+        assert len(features) == 3
+        assert 'intVal=123' in features
+        assert 'trueVal' in features
+        assert 'falseVal' not in features
+        assert "byteVal=b'bytes'" in features
+
+        chk_params = {k.lower(): v for k, v in params.items() if k != 'falseVal'}
+        db.credentials = credentials
+        db.features = features
+        assert chk_params == db.connect_params()
+
+    def test_prepare_in_clause(self):
+        sql = "SELECT a FROM b WHERE c IN (:d)"
+        sqo, bind = _prepare_in_clause(sql, dict(d=1))
+        assert sqo == sql
+        assert bind == dict(d=1)
+
+        sqo, bind = _prepare_in_clause(sql, dict(d=[1, 2]))
+        assert sqo == "SELECT a FROM b WHERE c IN (:d_0,:d_1)"
+        assert bind == dict(d_0=1, d_1=2)
+
+    def test_rebind_ensure_nonempty_chk(self):
+        chk = dict()
+        wgo = " GROUP BY x ORDER BY y"
+        bdv = dict(d=2)
+        ebd = dict(e=3)
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv, ebd)
+        assert new_chk == ebd
+        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}e" in new_wgo
+        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 2, CHK_BIND_VAR_PREFIX + 'e': 3, 'e': 3}
+
+    def test_rebind_ensure_nonempty_wgo(self):
+        chk = dict(d=1)
+        wgo = ""
+        bdv = dict()
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
+        assert new_chk is chk
+        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
+        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
+
+    def test_rebind_ensure_nonempty_wgo_without_chk(self):
+        chk = dict()
+        wgo = ""
+        bdv = dict()
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
+        assert new_chk is chk
+        assert new_wgo != ""    # 1=1
+        assert new_bdv == chk
+
+    def test_rebind_chk_into_order_wgo(self):
+        chk = dict(d=1)
+        wgo = "order by x"
+        bdv = dict()
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
+        bdn = f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d"
+        assert new_chk is chk
+        assert bdn in new_wgo
+        assert new_wgo.find(bdn) < new_wgo.find('order by')
+        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
+
+    def test_rebind_chk_into_group_wgo(self):
+        chk = dict(d=1)
+        wgo = "group by x"
+        bdv = dict()
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
+        bdn = f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d"
+        assert new_chk is chk
+        assert bdn in new_wgo
+        assert new_wgo.find(bdn) < new_wgo.find('group by')
+        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
+
+    def test_rebind_merge_bind_vars(self):
+        chk = dict(d=1)
+        wgo = "c = 'city' GROUP BY x ORDER BY y"
+        bdv = dict(v=2)
+        ebd = dict(e=3)
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv, ebd)
+        assert new_chk is chk
+        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
+        assert new_bdv == {'CV_d': 1, 'CV_v': 2, 'e': 3}
+
+    def test_rebind_overwrite_bind_vars(self):
+        chk = dict(d=1)
+        wgo = "c = 'city' GROUP BY x ORDER BY y"
+        bdv = dict(d=2)
+        ebd = dict(e=3)
+        new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv, ebd)
+        assert chk is new_chk
+        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
+        assert new_bdv == {'CV_d': 2, 'e': 3}
+
+
 class TestDbBaseUnconnected:
     def test_init(self, db):
         assert isinstance(db.console_app, ConsoleApp)
@@ -123,88 +239,8 @@ class TestDbBaseUnconnected:
 
     def test_create_cursor_ex_cov(self, db):
         assert db.last_err_msg == ""
-        db._create_cursor()     # produces error because db.conn is not initialized
+        db.create_cursor()     # produces error because db.conn is not initialized
         assert db.last_err_msg
-
-    def test_prepare_in_clause(self, db):
-        sql = "SELECT a FROM b WHERE c IN (:d)"
-        sqo, bind = db._prepare_in_clause(sql, dict(d=1))
-        assert sqo == sql
-        assert bind == dict(d=1)
-
-        sqo, bind = db._prepare_in_clause(sql, dict(d=[1, 2]))
-        assert sqo == "SELECT a FROM b WHERE c IN (:d_0,:d_1)"
-        assert bind == dict(d_0=1, d_1=2)
-
-    def test_rebind_ensure_nonempty_chk(self, db):
-        chk = dict()
-        wgo = " GROUP BY x ORDER BY y"
-        bdv = dict(d=2)
-        ebd = dict(e=3)
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv, ebd)
-        assert new_chk == ebd
-        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}e" in new_wgo
-        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 2, CHK_BIND_VAR_PREFIX + 'e': 3, 'e': 3}
-
-    def test_rebind_ensure_nonempty_wgo(self, db):
-        chk = dict(d=1)
-        wgo = ""
-        bdv = dict()
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv)
-        assert new_chk is chk
-        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
-        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
-
-    def test_rebind_ensure_nonempty_wgo_without_chk(self, db):
-        chk = dict()
-        wgo = ""
-        bdv = dict()
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv)
-        assert new_chk is chk
-        assert new_wgo != ""    # 1=1
-        assert new_bdv == chk
-
-    def test_rebind_chk_into_order_wgo(self, db):
-        chk = dict(d=1)
-        wgo = "order by x"
-        bdv = dict()
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv)
-        bdn = f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d"
-        assert new_chk is chk
-        assert bdn in new_wgo
-        assert new_wgo.find(bdn) < new_wgo.find('order by')
-        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
-
-    def test_rebind_chk_into_group_wgo(self, db):
-        chk = dict(d=1)
-        wgo = "group by x"
-        bdv = dict()
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv)
-        bdn = f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d"
-        assert new_chk is chk
-        assert bdn in new_wgo
-        assert new_wgo.find(bdn) < new_wgo.find('group by')
-        assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
-
-    def test_rebind_merge_bind_vars(self, db):
-        chk = dict(d=1)
-        wgo = "c = 'city' GROUP BY x ORDER BY y"
-        bdv = dict(v=2)
-        ebd = dict(e=3)
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv, ebd)
-        assert new_chk is chk
-        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
-        assert new_bdv == {'CV_d': 1, 'CV_v': 2, 'e': 3}
-
-    def test_rebind_overwrite_bind_vars(self, db):
-        chk = dict(d=1)
-        wgo = "c = 'city' GROUP BY x ORDER BY y"
-        bdv = dict(d=2)
-        ebd = dict(e=3)
-        new_chk, new_wgo, new_bdv = db._rebind(chk, wgo, bdv, ebd)
-        assert chk is new_chk
-        assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
-        assert new_bdv == {'CV_d': 2, 'e': 3}
 
     def test_call_proc_ex_cov(self, db):
         db.call_proc('', ())
@@ -220,17 +256,17 @@ class TestDbBaseUnconnected:
             db.connect()
 
     def test_connect_kwargs_is_copy(self, db):
-        assert db.connect_kwargs() is not CREDENTIALS
+        assert db.connect_params() is not CREDENTIALS
 
     def test_connect_kwargs_has_credentials(self, db):
-        cka = db.connect_kwargs()
+        cka = db.connect_params()
         for key, val in db.credentials.items():
             key = key.lower()
             assert key in cka
             assert cka[key] == val
 
     def test_connect_kwargs_has_feats(self, db):
-        cka = db.connect_kwargs()
+        cka = db.connect_params()
         for feat in db.features:
             if feat:
                 key_val = feat.split('=', maxsplit=1)

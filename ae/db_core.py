@@ -3,8 +3,8 @@ database connection and data manipulation base class
 ====================================================
 
 This module is providing generic connection, data selection and manipulation helper methods
-and an easy-to-use interface for your applications, that allows your application to switch
-between database dynamically - simply by changing the configuration files of your application.
+and an easy-to-use interface, that allows your application to switch
+between database dynamically - simply by selecting another :ref:`configuration file <config-files>`.
 
 
 basic usage
@@ -12,27 +12,43 @@ basic usage
 
 The abstract base class :class:`DbBase` allows you to implement a db-specific class with few
 lines of code. Simply inherit from :class:`DbBase` and implement a :meth:`~DbBase.connect`
-method that is setting the ``conn`` attribute to a :pep:`Python DB API <249>` compatible
-connection object::
+method that is setting the :attr:`~DbBase.conn` instance attribute to a
+:pep:`Python DB API <249>` compatible connection object::
 
     class SpecificDb(DbBase):
         def connect(self) -> str:
-           self.conn = SpecificConnection(self.credentials, self.features, ...)
+            self.last_err_msg = ''
+            try:
+               self.conn = SpecificConnection(**self.connect_params())
+            except Exception as ex:
+                self.last_err_msg = f"SpecificDb-connect() error: {ex} for {self}"
+            else:
+                self.create_cursor()
            return self.last_err_msg
 
-Your class SpecificDb does inherit useful methods for to execute :meth:`INSERT <DbBase.insert>`,
-:meth:`DELETE <DbBase.delete>`, :meth:`UPDATE <DbBase.update>` and :meth:`UPSERT <DbBase.upsert>`
-commands, :meth:`SELECT <DbBase.select>` queries and for to call :meth:`stored procedures <DbBase.call_proc>`.
+The helper method :meth:`~DbBase.connect_params` is merging all database credentials and features
+into a dict for to be passed as connection parameters to the database-specific connection
+class/function/factory of the database driver.
+
+Another helper :meth:`~DbBase.create_cursor` provided by :class:`DbBase` can be used in the
+:meth:`~DbBase.connect` method for to create a Python DB API-compatible cursor object and
+assign it to the :attr:`~DbBase.curs` attribute.
+
+Your class SpecificDb does also inherit from :class:`DbBase` useful methods
+for to execute :meth:`INSERT <DbBase.insert>`, :meth:`DELETE <DbBase.delete>`,
+:meth:`UPDATE <DbBase.update>` and :meth:`UPSERT <DbBase.upsert>` commands,
+for to :meth:`SELECT <DbBase.select>` queries and
+for to call :meth:`stored procedures <DbBase.call_proc>`.
 
 .. hint::
-    Check the :mod:`.db_pg2` module as an example of an implementation of a specific database class
-    (in this case for Postgres).
+    Examples of an implementation of a specific database class are e.g. the portion packages
+    :mod:`ae.db_pg` for Postgres and :mod:`ae.db_ora` for Oracle.
 
 
 bind variables format
 ---------------------
 
-Bind variables in your sql queries have to be formatted in the
+Bind variables in your sql query strings have to be formatted in the
 :pep:`named parameter style <249>/#paramstyle`. If your database driver is only supporting the
 `pyformat` parameter style, then overload the __init__ method and set the :attr:`~DbBase.param_style`
 to ``'pyformat'`` and all sql query strings will be automatically converted by :class:`DbBase`
@@ -40,6 +56,7 @@ before they get sent to the database::
 
     class SpecificDb(DbBase):
         def __init__(self, ...)
+            super().__init__(...)
             self.param_style = 'pyformat'
         ...
 
@@ -52,21 +69,122 @@ from ae.core import (                               # type: ignore
 from ae.console import ConsoleApp                   # type: ignore  # for mypy
 from ae.lockname import NamedLocks                  # type: ignore  # for mypy
 
-__version__ = '0.0.5'
+__version__ = '0.0.6'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
-CHK_BIND_VAR_PREFIX: str = "CV_"
+CHK_BIND_VAR_PREFIX: str = 'CV_'
 """ bind variable name prefix, for to allow for same column/-name a new/separate value in e.g. the SET clause and
 an old value in the WHERE clause. Gets added to bind variables in filters/chk_values and extra where clauses. """
 
 
+def connect_args_from_params(conn_params: Dict[str, Any]) -> Tuple[Dict[str, str], List[str]]:
+    """ split dict with database connection parameters into credentials and features.
+
+    :param conn_params:     connection params dict.
+    :return:                tuple of credentials dict and features list.
+    """
+    credentials = dict()
+    features = list()
+    for arg_name, arg_val in conn_params.items():
+        if isinstance(arg_val, str):
+            credentials[arg_name] = arg_val
+        elif not isinstance(arg_val, bool):
+            features.append(f"{arg_name}={arg_val!r}")
+        elif arg_val:
+            features.append(arg_name)
+    return credentials, features
+
+
 def _normalize_col_values(col_values: Dict[str, Any]) -> Dict[str, Any]:
-    """ convert empty strings into real None values. """
+    """ convert empty strings into real None values.
+
+    :param col_values:          dict of column values (dict key is the column name).
+    :return:                    col_values dict where empty values got replaced with None (also in original dict).
+    """
     for key, val in col_values.items():
         if isinstance(val, str) and not val:
             col_values[key] = None
     return col_values
+
+
+def _prepare_in_clause(sql: str, bind_vars: Optional[Dict[str, Any]] = None,
+                       additional_col_values: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
+    """ replace list bind variables used in an IN clause with separate bind variables for each list item.
+
+    :param sql:                     query to be executed.
+    :param bind_vars:               dict of all available bind variables for the execution.
+    :param additional_col_values:   additional bind variables.
+    :return:                        tuple of adapted query string and joined bind variables.
+    """
+    new_bind_vars = deepcopy(additional_col_values or dict())
+    if bind_vars:
+        for key, val in bind_vars.items():
+            if isinstance(val, list):  # expand IN clause bind list variable to separate bind variables
+                var_list = [key + '_' + str(_) for _ in range(len(val))]
+                in_vars = ','.join([NAMED_BIND_VAR_PREFIX + c for c in var_list])
+                sql = sql.replace(NAMED_BIND_VAR_PREFIX + key, in_vars)
+                for var_val in zip(var_list, val):
+                    new_bind_vars[var_val[0]] = var_val[1]
+            else:
+                new_bind_vars[key] = val
+    return sql, new_bind_vars
+
+
+def _rebind(chk_values: Optional[Dict[str, Any]] = None,
+            where_group_order: str = "",
+            bind_vars: Optional[Dict[str, Any]] = None,
+            extra_bind: Optional[Dict[str, Any]] = None
+            ) -> Tuple[Optional[Dict[str, Any]], str, Dict[str, Any]]:
+    """ merge where_group_order string with chk_values filter dict and merge/rename bind variables.
+
+    :param chk_values:          dict with column_name: value items, used for to filter/restrict the resulting rows.
+
+                                This method compiles this dict into a sql WHERE clause expression. If
+                                you also passed additional sql clauses into the
+                                :paramref:`~_rebind.where_group_order` then it will be merged with the
+                                compiled expression. The names of the sql parameters and related bind variables
+                                are build from the column names/keys of this dict, and will be prefixed with
+                                :data:`CHK_BIND_VAR_PREFIX`.
+
+                                Passing None or a empty dict to this and to the :paramref:`~_rebind.extra_bind`
+                                arguments will disable any filtering. If only this argument is None/empty
+                                then the first item of the :paramref:`~_rebind.extra_bind` dict will
+                                be used as filter.
+    :param where_group_order:   sql part with optional WHERE/GROUP/ORDER clauses (the part after the WHERE),
+                                including bind variables in the :ref:`named parameter style <sql-parameter-style>`.
+    :param bind_vars:           dict with bind variables (variable name has to be prefixed
+                                in :paramref:`~_rebind.where_group_order` with :data:`CHK_BIND_VAR_PREFIX`).
+    :param extra_bind:          additional dict with bind variables (variable name has NOT to be prefixed/adapted
+                                in :paramref:`~_rebind.where_group_order` argument).
+    :return:                    tuple of corrected/rebound values of chk_values, where_group_order and bind_vars.
+    """
+    rebound_vars: Dict[str, Any] = dict()  # use new instance to not change callers bind_vars dict
+
+    if extra_bind is not None:
+        rebound_vars.update(extra_bind)
+        if not chk_values:
+            def_pkey: list = [next(iter(extra_bind.items()))]  # use first dict item as pkey check value
+            chk_values = dict(def_pkey)  # mypy+PyCharm: merging this with previous code line shows type error
+
+    if chk_values:
+        rebound_vars.update({CHK_BIND_VAR_PREFIX + k: v for k, v in chk_values.items()})
+        extra_where = " AND ".join([f"{k} = {NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}{k}"
+                                    for k in chk_values.keys()])
+        if not where_group_order:
+            where_group_order = extra_where
+        elif where_group_order.upper().startswith(('GROUP BY', 'ORDER BY')):
+            where_group_order = f"{extra_where} {where_group_order}"
+        else:
+            where_group_order = f"({extra_where}) AND {where_group_order}"
+
+    if not where_group_order:
+        where_group_order = '1=1'
+
+    if bind_vars:
+        rebound_vars.update({CHK_BIND_VAR_PREFIX + k: v for k, v in bind_vars.items()})
+
+    return chk_values, where_group_order, rebound_vars
 
 
 class DbBase:
@@ -148,93 +266,6 @@ class DbBase:
                 new_sql = new_sql.replace(NAMED_BIND_VAR_PREFIX + key, '%(' + key + ')s')
         return new_sql
 
-    def _create_cursor(self):
-        """ allow sub-class to create Python DB API-conform database driver cursor """
-        try:
-            self.curs = self.conn.cursor()
-            self.console_app.dpo(f"_create_cursor(): database cursor created for {self}")
-        except Exception as ex:
-            self.last_err_msg = f"_create_cursor() error: {ex} for {self}"
-
-    @staticmethod
-    def _prepare_in_clause(sql: str, bind_vars: Optional[Dict[str, Any]] = None,
-                           additional_col_values: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
-        """ replace list bind variables used in an IN clause with separate bind variables for each list item.
-
-        :param sql:                     query to be executed.
-        :param bind_vars:               dict of all available bind variables for the execution.
-        :param additional_col_values:   additional bind variables.
-        :return:                        tuple of adapted query string and joined bind variables.
-        """
-        new_bind_vars = deepcopy(additional_col_values or dict())
-        if bind_vars:
-            for key, val in bind_vars.items():
-                if isinstance(val, list):       # expand IN clause bind list variable to separate bind variables
-                    var_list = [key + '_' + str(_) for _ in range(len(val))]
-                    in_vars = ','.join([NAMED_BIND_VAR_PREFIX + c for c in var_list])
-                    sql = sql.replace(NAMED_BIND_VAR_PREFIX + key, in_vars)
-                    for var_val in zip(var_list, val):
-                        new_bind_vars[var_val[0]] = var_val[1]
-                else:
-                    new_bind_vars[key] = val
-        return sql, new_bind_vars
-
-    @staticmethod
-    def _rebind(chk_values: Optional[Dict[str, Any]] = None,
-                where_group_order: str = "",
-                bind_vars: Optional[Dict[str, Any]] = None,
-                extra_bind: Optional[Dict[str, Any]] = None
-                ) -> Tuple[Optional[Dict[str, Any]], str, Dict[str, Any]]:
-        """ merge where_group_order string with chk_values filter dict and merge/rename bind variables.
-
-        :param chk_values:          dict with column_name: value items, used for to filter/restrict the resulting rows.
-
-                                    This method compiles this dict into a sql WHERE clause expression. If
-                                    you also passed additional sql clauses into the
-                                    :paramref:`~_rebind.where_group_order` then it will be merged with the
-                                    compiled expression. The names of the sql parameters and related bind variables
-                                    are build from the column names/keys of this dict, and will be prefixed with
-                                    :data:`CHK_BIND_VAR_PREFIX`.
-
-                                    Passing None or a empty dict to this and to the :paramref:`~_rebind.extra_bind`
-                                    arguments will disable any filtering. If only this argument is None/empty
-                                    then the first item of the :paramref:`~_rebind.extra_bind` dict will
-                                    be used as filter.
-        :param where_group_order:   sql part with optional WHERE/GROUP/ORDER clauses (the part after the WHERE),
-                                    including bind variables in the :ref:`named parameter style <sql-parameter-style>`.
-        :param bind_vars:           dict with bind variables (variable name has to be prefixed
-                                    in :paramref:`~_rebind.where_group_order` with :data:`CHK_BIND_VAR_PREFIX`).
-        :param extra_bind:          additional dict with bind variables (variable name has NOT to be prefixed/adapted
-                                    in :paramref:`~_rebind.where_group_order` argument).
-        :return:                    tuple of corrected/rebound values of chk_values, where_group_order and bind_vars.
-        """
-        rebound_vars: Dict[str, Any] = dict()   # use new instance to not change callers bind_vars dict
-
-        if extra_bind is not None:
-            rebound_vars.update(extra_bind)
-            if not chk_values:
-                def_pkey: list = [next(iter(extra_bind.items()))]  # use first dict item as pkey check value
-                chk_values = dict(def_pkey)      # mypy+PyCharm: merging this with previous code line shows type error
-
-        if chk_values:
-            rebound_vars.update({CHK_BIND_VAR_PREFIX + k: v for k, v in chk_values.items()})
-            extra_where = " AND ".join([f"{k} = {NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}{k}"
-                                        for k in chk_values.keys()])
-            if not where_group_order:
-                where_group_order = extra_where
-            elif where_group_order.upper().startswith(('GROUP BY', 'ORDER BY')):
-                where_group_order = f"{extra_where} {where_group_order}"
-            else:
-                where_group_order = f"({extra_where}) AND {where_group_order}"
-
-        if not where_group_order:
-            where_group_order = '1=1'
-
-        if bind_vars:
-            rebound_vars.update({CHK_BIND_VAR_PREFIX + k: v for k, v in bind_vars.items()})
-
-        return chk_values, where_group_order, rebound_vars
-
     def call_proc(self, proc_name: str, proc_args: Sequence, ret_dict: Optional[Dict[str, Any]] = None) -> str:
         """ execute stored procedure on database server.
 
@@ -282,8 +313,8 @@ class DbBase:
         """ abstract method - raising NotImplementedError on call. """
         raise NotImplementedError
 
-    def connect_kwargs(self) -> Dict[str, Any]:
-        """ merges self.credentials with self.features into a connections argument dict.
+    def connect_params(self) -> Dict[str, Any]:
+        """ merges self.credentials with self.features into a database driver connection parameters dict.
 
         :return:    new dict with all items from self.credentials and then extended with all entries of self.features.
                     Credential values are always of type str, only features can be of any type. Features without
@@ -294,6 +325,14 @@ class DbBase:
             key_val = feat.split('=', maxsplit=1)
             conn_dict[key_val[0].lower()] = try_eval(key_val[1]) if len(key_val) > 1 else True
         return conn_dict
+
+    def create_cursor(self):
+        """ allow sub-class to create Python DB API-conform database driver cursor """
+        try:
+            self.curs = self.conn.cursor()
+            self.console_app.dpo(f"create_cursor(): database cursor created for {self}")
+        except Exception as ex:
+            self.last_err_msg = f"create_cursor() error: {ex} for {self}"
 
     def cursor_description(self) -> Optional[str]:
         """ return description text if opened cursor or None if cursor is closed or not yet opened. """
@@ -354,7 +393,7 @@ class DbBase:
 
         if self.conn or not self.connect():     # lazy connection
             self.last_err_msg = ""
-            sql, bind_vars = self._prepare_in_clause(sql, bind_vars)
+            sql, bind_vars = _prepare_in_clause(sql, bind_vars)
             sql = self._adapt_sql(sql, bind_vars)
             try:
                 assert self.curs is not None, f"execute_sql(): cursor is not initialized for {self}"    # mypy
@@ -390,7 +429,7 @@ class DbBase:
         :param commit:              bool value to specify if commit should be done. Pass True for to commit.
         :return:                    last error message or empty string if no errors occurred.
         """
-        chk_values, where_group_order, bind_vars = self._rebind(chk_values, where_group_order, bind_vars)
+        chk_values, where_group_order, bind_vars = _rebind(chk_values, where_group_order, bind_vars)
         sql = f"DELETE FROM {table_name} WHERE {where_group_order}"
 
         assert chk_values is not None, f"delete(): chk_values cannot be None for {self}"    # mypy
@@ -438,7 +477,7 @@ class DbBase:
         """
         if not cols:
             cols = list('*')
-        chk_values, where_group_order, bind_vars = self._rebind(chk_values, where_group_order, bind_vars)
+        chk_values, where_group_order, bind_vars = _rebind(chk_values, where_group_order, bind_vars)
         sql = f"SELECT {hints} {','.join(cols)} FROM {from_join} WHERE {where_group_order}"
         return self.execute_sql(sql, bind_vars=bind_vars)
 
@@ -464,8 +503,8 @@ class DbBase:
         :return:                    last error message or empty string if no errors occurred.
         """
         _normalize_col_values(col_values)
-        chk_values, where_group_order, bind_vars = self._rebind(chk_values, where_group_order, bind_vars,
-                                                                extra_bind=col_values)
+        chk_values, where_group_order, bind_vars = _rebind(chk_values, where_group_order, bind_vars,
+                                                           extra_bind=col_values)
         sql = "UPDATE " + table_name \
               + " SET " + ", ".join([
                   f"{col} = " + (f"COALESCE({col}, {NAMED_BIND_VAR_PREFIX}{col})" if col in locked_cols else
