@@ -2,3 +2,4 @@
 ae_core
 ae_console
 ae_lockname
+ae_sys_core
