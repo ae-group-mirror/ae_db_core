@@ -4,6 +4,7 @@ import pytest
 from ae.core import DEBUG_LEVEL_ENABLED
 from ae.console import ConsoleApp
 from ae.lockname import NamedLocks
+from ae.sys_core import SystemBase
 
 # noinspection PyProtectedMember
 from ae.db_core import (
@@ -73,6 +74,13 @@ class XxCurs:
         return FETCH_ALL_VALUES[0] or self
 
 
+class ZzDb(DbBase):
+    """ simple inherit from DbBase ABC """
+    def connect(self) -> str:
+        """ simple stub """
+        return self.last_err_msg
+
+
 class XxDb(DbBase):
     """ Python DB API database stub/spy """
     def connect(self):
@@ -90,15 +98,22 @@ FEATURES = ["flag", "strVal='strVal'", "intVal=369"]
 
 
 @pytest.fixture
-def db(cons_app):
-    """ Python DB API base DB stub/spy """
-    return DbBase(cons_app, CREDENTIALS, FEATURES)
+def system(cons_app):
+    """ SystemBase stub """
+    return SystemBase('Zz', cons_app, CREDENTIALS, features=FEATURES)
 
 
 @pytest.fixture
-def xx(cons_app):
+def db(system):
+    """ Python DB API base DB stub/spy """
+    return ZzDb(system)
+
+
+@pytest.fixture
+def xx(system):
     """ Python DB API connected DB stub/spy """
-    ret = XxDb(cons_app, CREDENTIALS, FEATURES)
+    system.sys_id = 'Xx'
+    ret = XxDb(system)
     ret.connect()
     return ret
 
@@ -132,8 +147,8 @@ class TestHelpers:
         assert "byteVal=b'bytes'" in features
 
         chk_params = {k.lower(): v for k, v in params.items() if k != 'falseVal'}
-        db.credentials = credentials
-        db.features = features
+        db.system.credentials = credentials
+        db.system.features = features
         assert chk_params == db.connect_params()
 
     def test_prepare_in_clause(self):
@@ -220,10 +235,10 @@ class TestHelpers:
 class TestDbBaseUnconnected:
     def test_init(self, db):
         assert isinstance(db.console_app, ConsoleApp)
-        assert db.credentials == CREDENTIALS
-        assert db.features == FEATURES
-        assert db.credentials['User'] == DB_USER
-        assert db.credentials['Password'] == DB_PASSWORD
+        assert db.system.credentials == CREDENTIALS
+        assert db.system.features == FEATURES
+        assert db.system.credentials['User'] == DB_USER
+        assert db.system.credentials['Password'] == DB_PASSWORD
         assert db.dsn == DB_DSN
         assert db.conn is None
         assert db.curs is None
@@ -251,23 +266,22 @@ class TestDbBaseUnconnected:
         db.close()
         assert db.last_err_msg
 
-    def test_connect_ex_cov(self, db):
-        with pytest.raises(NotImplementedError):
-            db.connect()
+    def test_connect(self, db):
+        assert db.connect() == ""
 
     def test_connect_kwargs_is_copy(self, db):
         assert db.connect_params() is not CREDENTIALS
 
     def test_connect_kwargs_has_credentials(self, db):
         cka = db.connect_params()
-        for key, val in db.credentials.items():
+        for key, val in db.system.credentials.items():
             key = key.lower()
             assert key in cka
             assert cka[key] == val
 
     def test_connect_kwargs_has_feats(self, db):
         cka = db.connect_params()
-        for feat in db.features:
+        for feat in db.system.features:
             if feat:
                 key_val = feat.split('=', maxsplit=1)
                 key = key_val[0].lower()

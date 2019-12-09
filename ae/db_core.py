@@ -61,15 +61,16 @@ before they get sent to the database::
         ...
 
 """
+from abc import ABC, abstractmethod
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ae.core import (                               # type: ignore
-    DEBUG_LEVEL_ENABLED, DEBUG_LEVEL_DISABLED, DEBUG_LEVEL_VERBOSE, HIDDEN_CREDENTIALS, try_eval)
-from ae.console import ConsoleApp                   # type: ignore  # for mypy
-from ae.lockname import NamedLocks                  # type: ignore  # for mypy
+from ae.core import DEBUG_LEVEL_ENABLED, try_eval               # type: ignore  # for mypy
+from ae.lockname import NamedLocks                              # type: ignore  # for mypy
+from ae.sys_core import SystemBase, SystemConnectionBase        # type: ignore  # for mypy
 
-__version__ = '0.0.7'
+
+__version__ = '0.0.8'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -187,15 +188,16 @@ def _rebind(chk_values: Optional[Dict[str, Any]] = None,
     return chk_values, where_group_order, rebound_vars
 
 
-class DbBase:
+class DbBase(SystemConnectionBase, ABC):
     """ abstract base class for the `ae` namespace database layer classes. """
-    instances: int = 0
-
-    def __init__(self, console_app: ConsoleApp, credentials: Dict[str, str], features: Sequence[str] = ()):
+    def __init__(self, system: SystemBase):
         """ create instance of generic database object (base class for real database like e.g. postgres or oracle).
 
-        :param console_app: ConsoleApp instance of the application using this database.
-        :param credentials: dict with database driver specific account credentials, like e.g.:
+        :param system:      SystemBase instance. Providing useful attributes, like e.g.:
+
+                            **console_app**: instance of the application using this database.
+
+                            **credentials**: dict with database driver specific account credentials, like e.g.:
 
                             * **user** : user name
                             * **password** : user password
@@ -207,40 +209,25 @@ class DbBase:
                             not specified. The mandatory credentials can differ for different database drivers.
                             Most of them need at least a user name and password.
 
-        :param features:    optional list of features. Features will also be passed to the database driver.
+                            **features**: list of features. Features will also be passed to the database driver.
                             The main differences to credentials are that a feature without any value will be
                             interpreted as boolean True and that features can have any value that can be
                             specified as a literal (like int or even datetime).
         """
-        DbBase.instances += 1
-        self.console_app = console_app      #: app instance using this database
-        self.credentials = credentials      #: database credentials
-        self.features = features            #: database features
+        super().__init__(system)
 
+        credentials = self.system.credentials
         dsn = credentials.get('DSN') or credentials.get('dsn')
-        self.dsn = dsn if dsn and isinstance(dsn, str) else f"DbBase{DbBase.instances}"     #: database data source name
+        self.dsn = dsn if dsn and isinstance(dsn, str) else f"DbBase{system.sys_id}{DbBase.instances}"  #: db src name
 
         self.conn = None                    #: database driver connection
         self.curs = None                    #: database driver cursor
-        self.last_err_msg: str = ""         #: last database error message
 
         self.param_style: str = 'named'     #: database driver bind variable/parameter style
 
-    def __repr__(self) -> str:
-        """ representation string of this :class:`DbBase` instance.
-
-        :return: representation string of this instance.
-        """
-        ret = self.dsn
-        if self.last_err_msg:
-            ret += "!" + self.last_err_msg
-        if self.console_app.debug_level != DEBUG_LEVEL_DISABLED:
-            cre = self.credentials
-            ret += "&" + repr(cre if self.console_app.debug_level >= DEBUG_LEVEL_VERBOSE else
-                              {k: v for k, v in cre.items() if k.lower() not in HIDDEN_CREDENTIALS})
-            ret += "_" + repr(self.features)
-            ret += "@" + repr(self.console_app.app_name)
-        return ret
+    @abstractmethod
+    def connect(self) -> str:
+        """ sub-class has to overwrite this connect method """
 
     def _adapt_sql(self, sql: str, bind_vars: Dict[str, Any]) -> str:
         """ replace the parameter style of bind variables from `pyformat` into `named`.
@@ -309,10 +296,6 @@ class DbBase:
                 self.last_err_msg += f"close() error: {ex} for {self}"
         return self.last_err_msg
 
-    def connect(self):
-        """ abstract method - raising NotImplementedError on call. """
-        raise NotImplementedError
-
     def connect_params(self) -> Dict[str, Any]:
         """ merges self.credentials with self.features into a database driver connection parameters dict.
 
@@ -320,8 +303,8 @@ class DbBase:
                     Credential values are always of type str, only features can be of any type. Features without
                     a specified value are set True. All keys of the returned dict will be in lower-case.
         """
-        conn_dict = {k.lower(): v for k, v in self.credentials.items()}
-        for feat in [_ for _ in self.features if _]:
+        conn_dict = {k.lower(): v for k, v in self.system.credentials.items()}
+        for feat in [_ for _ in self.system.features if _]:
             key_val = feat.split('=', maxsplit=1)
             conn_dict[key_val[0].lower()] = try_eval(key_val[1]) if len(key_val) > 1 else True
         return conn_dict
