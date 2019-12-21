@@ -1,10 +1,15 @@
 """
-database connection and data manipulation base class
-====================================================
+database connection and data manipulation base classes
+======================================================
 
-This module is providing generic connection, data selection and manipulation helper methods
-and an easy-to-use interface, that allows your application to switch
-between database dynamically - simply by selecting another :ref:`configuration file <config-files>`.
+This module is providing generic base classes and helper methods for to integrate
+any database driver that is compatible to the Python DB API. The base classes
+are providing already all attributes and methods for to handle database connections,
+data selections and manipulations.
+
+Additionally this package allows your application to switch dynamically
+between databases without the need to adapt the code of your application - simply by selecting
+another :ref:`configuration file <config-files>`.
 
 
 basic usage
@@ -70,7 +75,7 @@ from ae.lockname import NamedLocks                              # type: ignore  
 from ae.sys_core import SystemBase, SystemConnectionBase        # type: ignore  # for mypy
 
 
-__version__ = '0.0.8'
+__version__ = '0.0.9'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -217,7 +222,7 @@ class DbBase(SystemConnectionBase, ABC):
         super().__init__(system)
 
         credentials = self.system.credentials
-        dsn = credentials.get('DSN') or credentials.get('dsn')
+        dsn = credentials.get('DSN') or credentials.get('Dsn') or credentials.get('dsn')
         self.dsn = dsn if dsn and isinstance(dsn, str) else f"DbBase{system.sys_id}{DbBase.instances}"  #: db src name
 
         self.conn = None                    #: database driver connection
@@ -227,7 +232,7 @@ class DbBase(SystemConnectionBase, ABC):
 
     @abstractmethod
     def connect(self) -> str:
-        """ sub-class has to overwrite this connect method """
+        """ sub-class has to implement this connect method """
 
     def _adapt_sql(self, sql: str, bind_vars: Dict[str, Any]) -> str:
         """ replace the parameter style of bind variables from `pyformat` into `named`.
