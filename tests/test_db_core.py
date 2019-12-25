@@ -92,9 +92,11 @@ class XxDb(DbBase):
 
 DB_USER = 'db_user'
 DB_PASSWORD = 'db_password'
-DB_DSN = 'db_dsn'
-CREDENTIALS = dict(User=DB_USER, Password=DB_PASSWORD, DSN=DB_DSN)
+DB_NAME = 'db_name'
+CREDENTIALS = dict(User=DB_USER, Password=DB_PASSWORD, Dbname=DB_NAME)
 FEATURES = ["flag", "strVal='strVal'", "intVal=369"]
+# for DB URL tests - dialect and driver cannot contain underscore character
+DB_URL = "dialect+driver://url_db_user:url_db_password@url_db_host:12345/url_db_name"
 
 
 @pytest.fixture
@@ -239,7 +241,7 @@ class TestDbBaseUnconnected:
         assert db.system.features == FEATURES
         assert db.system.credentials['User'] == DB_USER
         assert db.system.credentials['Password'] == DB_PASSWORD
-        assert db.dsn == DB_DSN
+        assert db.system.credentials['Dbname'] == DB_NAME
         assert db.conn is None
         assert db.curs is None
         assert db.last_err_msg == ""
@@ -289,6 +291,24 @@ class TestDbBaseUnconnected:
                 val = cka[key]
                 assert val == eval(key_val[1]) if len(key_val) > 1 else True
 
+    def test_connect_url_user(self, db):
+        db.system.credentials['url'] = DB_URL
+        db.system.credentials.pop('User')
+        cka = db.connect_params()
+        assert cka['user'] == 'url_' + DB_USER
+
+    def test_connect_url_password(self, db):
+        db.system.credentials['url'] = DB_URL
+        db.system.credentials.pop('Password')
+        cka = db.connect_params()
+        assert cka['password'] == 'url_' + DB_PASSWORD
+
+    def test_connect_url_db_name(self, db):
+        db.system.credentials['url'] = DB_URL
+        db.system.credentials.pop('Dbname')
+        cka = db.connect_params()
+        assert cka['dbname'] == 'url_' + DB_NAME
+
     def test_cursor_description_no_curs_cov(self, db):
         assert db.cursor_description() is None
 
@@ -303,12 +323,18 @@ class TestDbBaseUnconnected:
         assert db.last_err_msg
 
     def test_commit_ex_cov(self, db):
-        db.conn = "invalidConnObj"
+        class InvalidConnObj:
+            """ invalid connection class """
+            commit = 'invalid_commit_method'
+        db.conn = InvalidConnObj()
         db.commit()
         assert db.last_err_msg
 
     def test_rollback_ex_cov(self, db):
-        db.conn = "invalidConnObj"
+        class InvalidConnObj:
+            """ invalid connection class """
+            rollback = 'invalid_rollback_method'
+        db.conn = InvalidConnObj()
         db.rollback()
         assert db.last_err_msg
 

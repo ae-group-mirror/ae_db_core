@@ -2,14 +2,14 @@
 database connection and data manipulation base classes
 ======================================================
 
-This module is providing generic base classes and helper methods for to integrate
-any database driver that is compatible to the Python DB API. The base classes
+This module is providing generic base classes and helper methods for to implement and integrate
+any database driver that is compatible to the :pep:`Python DB API <249>`. The base classes
 are providing already all attributes and methods for to handle database connections,
 data selections and manipulations.
 
-Additionally this package allows your application to switch dynamically
+Additionally this package is defining generalized interfaces for to switch dynamically
 between databases without the need to adapt the code of your application - simply by selecting
-another :ref:`configuration file <config-files>`.
+another database connector class within your :ref:`configuration files <config-files>`.
 
 
 basic usage
@@ -18,36 +18,80 @@ basic usage
 The abstract base class :class:`DbBase` allows you to implement a db-specific class with few
 lines of code. Simply inherit from :class:`DbBase` and implement a :meth:`~DbBase.connect`
 method that is setting the :attr:`~DbBase.conn` instance attribute to a
-:pep:`Python DB API <249>` compatible connection object::
+:pep:`Python DB API <249>` compatible connection object.
 
+For a fictive specific database driver package `SpecificDbDriver` that is providing a `connect`
+method, a minimal example would look like::
+
+    from ae.db_core import DbBase
+    ...
     class SpecificDb(DbBase):
         def connect(self) -> str:
             self.last_err_msg = ''
             try:
-               self.conn = SpecificConnection(**self.connect_params())
+               self.conn = SpecificDbDriver.connect(**self.connect_params())
             except Exception as ex:
                 self.last_err_msg = f"SpecificDb-connect() error: {ex} for {self}"
             else:
                 self.create_cursor()
            return self.last_err_msg
 
-The helper method :meth:`~DbBase.connect_params` is merging all database credentials and features
-into a dict for to be passed as connection parameters to the database-specific connection
-class/function/factory of the database driver.
+The helper method :meth:`~DbBase.connect_params` provided by this module is helping you to merge
+any specified database system credentials and features into a dict for to be passed as connection parameters
+to the database-specific connection class/function/factory of the database driver.
 
 Another helper :meth:`~DbBase.create_cursor` provided by :class:`DbBase` can be used in the
 :meth:`~DbBase.connect` method for to create a Python DB API-compatible cursor object and
 assign it to the :attr:`~DbBase.curs` attribute.
 
-Your class SpecificDb does also inherit from :class:`DbBase` useful methods
+In this implementation your class SpecificDb does automatically also inherit useful methods from :class:`DbBase`
 for to execute :meth:`INSERT <DbBase.insert>`, :meth:`DELETE <DbBase.delete>`,
 :meth:`UPDATE <DbBase.update>` and :meth:`UPSERT <DbBase.upsert>` commands,
-for to :meth:`SELECT <DbBase.select>` queries and
+for to run :meth:`SELECT <DbBase.select>` queries and
 for to call :meth:`stored procedures <DbBase.call_proc>`.
 
 .. hint::
     Examples of an implementation of a specific database class are e.g. the portion packages
     :mod:`ae.db_pg` for Postgres and :mod:`ae.db_ora` for Oracle.
+
+
+connection parameters
+---------------------
+
+:class:`DbBase` supports the following connection parameter keys:
+
+    * **user** : user name or database account name.
+    * **password** : user account password.
+    * **dbname** : name of the database to connect.
+    * **host** : host name or IP address of the database server.
+    * **port**: port number of the database server.
+
+Some database drivers are using default values for most of these connection parameters,
+if they are not specified. The mandatory connection parameters can differ for different database
+drivers. Most of them need at least a user name and password.
+
+.. hint::
+    Most database drivers like e.g. `psycopg2 <http://http://initd.org/psycopg/docs/module.html>` or
+    :ref:`pg8000 <https://kite.com/python/docs/pg8000.connect>` for Postgres databases
+    are supporting all of these connection parameter keys. For others like e.g.
+    :ref:`cx_Oracle <https://cx-oracle.readthedocs.io/en/7.2/module.html>` which are not supporting
+    some of them (like e.g. `host` and `dbname`) you may also need to overwrite the
+    :meth:`~DbBase.connect_params` method for to convert/adopt unsupported connection parameter keys.
+
+Alternatively you can provide the connection parameters needed by the database driver connector
+with a single database url string in the
+:ref:`SQLAlchemy Database URL format <https://docs.sqlalchemy.org/en/13/core/engines.html#database-urls>`::
+
+    dialect+driver://user:password@host:port/dbname
+
+So if your connection parameters dict - respective your database system credentials and features -
+providing a `url` key then :meth:`~DbBase.connect_params` will parse and split the url into
+separate connection parameters.
+
+.. note::
+    When you specify a connection parameter as separate key and also within the `url` value
+    then the separate key value will have preference. The scheme part (dialect+driver) including
+    the following colon character of the URL string are not evaluated and can be omitted.
 
 
 bind variables format
@@ -69,13 +113,14 @@ before they get sent to the database::
 from abc import ABC, abstractmethod
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+import urllib.parse
 
 from ae.core import DEBUG_LEVEL_ENABLED, try_eval               # type: ignore  # for mypy
 from ae.lockname import NamedLocks                              # type: ignore  # for mypy
-from ae.sys_core import SystemBase, SystemConnectionBase        # type: ignore  # for mypy
+from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.0.9'
+__version__ = '0.0.10'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -193,37 +238,34 @@ def _rebind(chk_values: Optional[Dict[str, Any]] = None,
     return chk_values, where_group_order, rebound_vars
 
 
-class DbBase(SystemConnectionBase, ABC):
-    """ abstract base class for the `ae` namespace database layer classes. """
+class DbBase(SystemConnectorBase, ABC):
+    """ abstract database connector base class for the `ae` namespace database system layers.
+
+    This class inherits from :class:`~ae.sys_core.SystemConnectorBase` the following attributes:
+
+        **system**: instance of the related :class:`ae-sys_core.SystemBase` class.
+
+        **console_app**: instance of the :class:`application <ae.console_app.ConsoleApp>` using this database system.
+
+        **last_err_msg**: the error message string of the last error or an empty string
+        if no error occurred in the last database action/operation.
+    """
     def __init__(self, system: SystemBase):
         """ create instance of generic database object (base class for real database like e.g. postgres or oracle).
 
-        :param system:      SystemBase instance. Providing useful attributes, like e.g.:
+        :param system:      :class:`~ae.sys_core.SystemBase` instance. Providing useful attributes, like e.g.:
 
-                            **console_app**: instance of the application using this database.
+                            **credentials**: dict with database driver specific account credentials.
 
-                            **credentials**: dict with database driver specific account credentials, like e.g.:
+                            **features**: list of features. Features will also be passed as connection parameters
+                            to the database driver. The main differences to credentials are that a feature without
+                            any value will be interpreted as boolean True and that features can have any value that
+                            can be specified as a literal (like int or even datetime).
 
-                            * **user** : user name
-                            * **password** : user password
-                            * **dsn** : database source name
-                            * **host** : database server host name or IP address
-                            * **port**: database server port number
-
-                            The database drivers are using defaults for some of these credentials, if they are
-                            not specified. The mandatory credentials can differ for different database drivers.
-                            Most of them need at least a user name and password.
-
-                            **features**: list of features. Features will also be passed to the database driver.
-                            The main differences to credentials are that a feature without any value will be
-                            interpreted as boolean True and that features can have any value that can be
-                            specified as a literal (like int or even datetime).
+                            **console_app**: instance of the :class:`application <ae.console_app.ConsoleApp>`
+                            using this database system.
         """
-        super().__init__(system)
-
-        credentials = self.system.credentials
-        dsn = credentials.get('DSN') or credentials.get('Dsn') or credentials.get('dsn')
-        self.dsn = dsn if dsn and isinstance(dsn, str) else f"DbBase{system.sys_id}{DbBase.instances}"  #: db src name
+        super().__init__(system)    # init self.system and self.console_app
 
         self.conn = None                    #: database driver connection
         self.curs = None                    #: database driver cursor
@@ -302,9 +344,11 @@ class DbBase(SystemConnectionBase, ABC):
         return self.last_err_msg
 
     def connect_params(self) -> Dict[str, Any]:
-        """ merges self.credentials with self.features into a database driver connection parameters dict.
+        """ merges self.system.credentials with self.system.features into a database driver connection parameters dict.
 
-        :return:    new dict with all items from self.credentials and then extended with all entries of self.features.
+        :return:    new dict with the items from self.system.credentials and then extended with the entries of
+                    self.system.features.
+
                     Credential values are always of type str, only features can be of any type. Features without
                     a specified value are set True. All keys of the returned dict will be in lower-case.
         """
@@ -312,6 +356,20 @@ class DbBase(SystemConnectionBase, ABC):
         for feat in [_ for _ in self.system.features if _]:
             key_val = feat.split('=', maxsplit=1)
             conn_dict[key_val[0].lower()] = try_eval(key_val[1]) if len(key_val) > 1 else True
+
+        if 'url' in conn_dict:
+            url_parts = urllib.parse.urlparse(conn_dict.pop('url'))
+            if 'user' not in conn_dict and url_parts.username:
+                conn_dict['user'] = url_parts.username
+            if 'password' not in conn_dict and url_parts.password:
+                conn_dict['password'] = url_parts.password
+            if 'host' not in conn_dict and url_parts.hostname:
+                conn_dict['host'] = url_parts.hostname
+            if 'port' not in conn_dict and url_parts.port:
+                conn_dict['port'] = url_parts.port
+            if 'dbname' not in conn_dict and url_parts.path:
+                conn_dict['dbname'] = url_parts.path[1:]      # remove leading slash character (path root)
+
         return conn_dict
 
     def create_cursor(self):
@@ -558,7 +616,7 @@ class DbBase(SystemConnectionBase, ABC):
         return self.last_err_msg
 
     def commit(self, reset_last_err_msg: bool = False) -> str:
-        """ commit the current transaction.
+        """ commit the current transaction if the database driver supports/implements a commit method.
 
         :param reset_last_err_msg:  pass True to reset the last error message of this instance before the commit.
         :return:                    last error message or empty string if no error happened.
@@ -566,17 +624,18 @@ class DbBase(SystemConnectionBase, ABC):
         if reset_last_err_msg:
             self.last_err_msg = ""
 
-        try:
-            assert self.conn is not None, f"rollback(): connection is not initialized for {self}"   # mypy
-            self.conn.commit()
-            self.console_app.dpo(f"commit() on {self}")
-        except Exception as ex:
-            self.last_err_msg = f"commit() error: {ex} for {self}"
+        if self.conn and getattr(self.conn, 'commit', None):
+            try:
+                assert self.conn is not None, f"rollback(): connection is not initialized for {self}"   # mypy
+                self.conn.commit()
+                self.console_app.dpo(f"commit() on {self}")
+            except Exception as ex:
+                self.last_err_msg = f"commit() error: {ex} for {self}"
 
         return self.last_err_msg
 
     def rollback(self, reset_last_err_msg: bool = False) -> str:
-        """ roll the current transaction back.
+        """ roll the current transaction back if the DB driver supports transactions and does have a rollback method.
 
         :param reset_last_err_msg:  pass True to reset the last error message of this instance before the rollback.
         :return:                    last error message or empty string if no error happened.
@@ -584,12 +643,13 @@ class DbBase(SystemConnectionBase, ABC):
         if reset_last_err_msg:
             self.last_err_msg = ""
 
-        try:
-            assert self.conn is not None, f"rollback(): connection is not initialized for {self}"   # mypy
-            self.conn.rollback()
-            self.console_app.dpo(f"rollback() on {self}")
-        except Exception as ex:
-            self.last_err_msg = f"rollback() error: {ex} for {self}"
+        if self.conn and getattr(self.conn, 'rollback', None):
+            try:
+                assert self.conn is not None, f"rollback(): connection is not initialized for {self}"   # mypy
+                self.conn.rollback()
+                self.console_app.dpo(f"rollback() on {self}")
+            except Exception as ex:
+                self.last_err_msg = f"rollback() error: {ex} for {self}"
 
         return self.last_err_msg
 
