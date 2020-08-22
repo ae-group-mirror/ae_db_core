@@ -115,12 +115,12 @@ from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import urllib.parse
 
-from ae.core import DEBUG_LEVEL_ENABLED, try_eval               # type: ignore  # for mypy
+from ae.inspector import try_eval                               # type: ignore  # for mypy
 from ae.lockname import NamedLocks                              # type: ignore  # for mypy
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.0.10'
+__version__ = '0.0.11'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -458,7 +458,7 @@ class DbBase(SystemConnectorBase, ABC):
             except Exception as ex:
                 self.last_err_msg += f"execute_sql() {action} error={ex}; {sql}, {bind_vars} for {self}"
 
-        if self.console_app.debug_level >= DEBUG_LEVEL_ENABLED and self.last_err_msg:
+        if self.last_err_msg and self.console_app.debug:
             self.console_app.po(self.last_err_msg)
 
         return self.last_err_msg
