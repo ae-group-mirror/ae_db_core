@@ -36,6 +36,7 @@ full-featured applications with Python.
 
 ## installation
 
+
 Execute the following command for to use the ae.db_core module in your
 application. It will install ae.db_core into your python (virtual) environment:
  
@@ -44,7 +45,7 @@ pip install ae-db-core
 ```
 
 If you instead want to contribute to this portion then first fork
-[the ae-db-core repository at GitLab](https://gitlab.com/ae-group/ae_db_core "ae.db_core code repository"),
+[the ae_db_core repository at GitLab](https://gitlab.com/ae-group/ae_db_core "ae.db_core code repository"),
 then pull it to your machine and finally execute the following command in the root folder
 of this repository (ae_db_core):
 
@@ -64,6 +65,8 @@ More info on the features and usage of this portion are available at
 [ReadTheDocs](https://ae.readthedocs.io/en/latest/_autosummary/ae.db_core.html#module-ae.db_core
 "ae_db_core documentation").
 
-<!-- Common files version 0.0.34 deployed (with 0.0.34)
-     to the ae_db_core module version 0.0.1.
+<!-- Common files version 0.0.60 deployed version 0.1.12 (with 0.0.60)
+     to https://gitlab.com/ae-group as ae_db_core module as well as
+     to https://ae-group.gitlab.io with CI check results as well as
+     to https://pypi.org/project/ae-db-core as namespace portion ae-db-core.
 -->
