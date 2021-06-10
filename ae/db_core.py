@@ -120,7 +120,7 @@ from ae.lockname import NamedLocks                              # type: ignore  
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.1.12'
+__version__ = '0.2.12'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
@@ -538,7 +538,7 @@ class DbBase(SystemConnectorBase, ABC):
         :param table_name:          name of the database table.
         :param col_values:          dict of inserted/updated column values with the column name as key.
         :param chk_values:          dict of column names/values for to identify affected record(s).
-                                    If not passed then the first name/value of :paramref:`.col_values` is
+                                    If not passed then the first name/value of :paramref:`~update.col_values` is
                                     used as primary key check/filter value.
         :param where_group_order:   extra sql added after the WHERE clause (merged with chk_values by :meth:`._rebind`).
                                     This string can include additional WHERE expressions with extra bind variables,
