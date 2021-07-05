@@ -2,12 +2,12 @@
 database connection and data manipulation base classes
 ======================================================
 
-This module is providing generic base classes and helper methods for to implement and integrate
+This module is providing generic base classes and helper methods to implement and integrate
 any database driver that is compatible to the :pep:`Python DB API <249>`. The base classes
-are providing already all attributes and methods for to handle database connections,
+are providing already all attributes and methods to handle database connections,
 data selections and manipulations.
 
-Additionally this package is defining generalized interfaces for to switch dynamically
+Additionally this package is defining generalized interfaces to switch dynamically
 between databases without the need to adapt the code of your application - simply by selecting
 another database connector class within your :ref:`configuration files <config-files>`.
 
@@ -37,18 +37,18 @@ method, a minimal example would look like::
            return self.last_err_msg
 
 The helper method :meth:`~DbBase.connect_params` provided by this module is helping you to merge
-any specified database system credentials and features into a dict for to be passed as connection parameters
+any specified database system credentials and features into a dict to be passed as connection parameters
 to the database-specific connection class/function/factory of the database driver.
 
 Another helper :meth:`~DbBase.create_cursor` provided by :class:`DbBase` can be used in the
-:meth:`~DbBase.connect` method for to create a Python DB API-compatible cursor object and
+:meth:`~DbBase.connect` method to create a Python DB API-compatible cursor object and
 assign it to the :attr:`~DbBase.curs` attribute.
 
 In this implementation your class SpecificDb does automatically also inherit useful methods from :class:`DbBase`
-for to execute :meth:`INSERT <DbBase.insert>`, :meth:`DELETE <DbBase.delete>`,
+to execute :meth:`INSERT <DbBase.insert>`, :meth:`DELETE <DbBase.delete>`,
 :meth:`UPDATE <DbBase.update>` and :meth:`UPSERT <DbBase.upsert>` commands,
-for to run :meth:`SELECT <DbBase.select>` queries and
-for to call :meth:`stored procedures <DbBase.call_proc>`.
+to run :meth:`SELECT <DbBase.select>` queries and
+to call :meth:`stored procedures <DbBase.call_proc>`.
 
 .. hint::
     Examples of an implementation of a specific database class are e.g. the portion packages
@@ -76,7 +76,7 @@ drivers. Most of them need at least a user name and password.
     are supporting all of these connection parameter keys. For others like e.g.
     `cx_Oracle <https://cx-oracle.readthedocs.io/en/7.2/module.html>`_ which are not supporting
     some of them (like e.g. `host` and `dbname`) you may also need to overwrite the
-    :meth:`~DbBase.connect_params` method for to convert/adopt unsupported connection parameter keys.
+    :meth:`~DbBase.connect_params` method to convert/adopt unsupported connection parameter keys.
 
 Alternatively you can provide the connection parameters needed by the database driver connector
 with a single database url string in the
@@ -120,12 +120,12 @@ from ae.lockname import NamedLocks                              # type: ignore  
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.2.12'
+__version__ = '0.2.13'
 
 
-NAMED_BIND_VAR_PREFIX: str = ':'        #: character for to mark a bind variable in a sql query
+NAMED_BIND_VAR_PREFIX: str = ':'        #: character to mark a bind variable in a sql query
 CHK_BIND_VAR_PREFIX: str = 'CV_'
-""" bind variable name prefix, for to allow for same column/-name a new/separate value in e.g. the SET clause and
+""" bind variable name prefix, to allow for same column/-name a new/separate value in e.g. the SET clause and
 an old value in the WHERE clause. Gets added to bind variables in filters/chk_values and extra where clauses. """
 
 
@@ -189,7 +189,7 @@ def _rebind(chk_values: Optional[Dict[str, Any]] = None,
             ) -> Tuple[Optional[Dict[str, Any]], str, Dict[str, Any]]:
     """ merge where_group_order string with chk_values filter dict and merge/rename bind variables.
 
-    :param chk_values:          dict with column_name: value items, used for to filter/restrict the resulting rows.
+    :param chk_values:          dict with column_name: value items, used to filter/restrict the resulting rows.
 
                                 This method compiles this dict into a sql WHERE clause expression. If
                                 you also passed additional sql clauses into the
@@ -446,7 +446,7 @@ class DbBase(SystemConnectorBase, ABC):
                 if bind_vars:
                     self.curs.execute(sql, bind_vars)
                 else:
-                    # if no bind vars then call without for to prevent error "'dict' object does not support indexing"
+                    # if no bind vars then call without to prevent error "'dict' object does not support indexing"
                     # .. in scripts with the % char (like e.g. dba_create_audit.sql)
                     self.curs.execute(sql)
                 assert self.conn is not None, f"execute_sql(): connection is not initialized for {self}"    # mypy
@@ -468,11 +468,11 @@ class DbBase(SystemConnectorBase, ABC):
         """ execute a DELETE command against a table.
 
         :param table_name:          name of the database table.
-        :param chk_values:          dict of column names/values for to identify the record(s) to delete.
+        :param chk_values:          dict of column names/values to identify the record(s) to delete.
         :param where_group_order:   extra sql added after the WHERE clause (merged with chk_values by :meth:`._rebind`).
                                     This string can include additional WHERE expressions with extra bind variables.
         :param bind_vars:           dict of extra bind variables (key=variable name, value=value).
-        :param commit:              bool value to specify if commit should be done. Pass True for to commit.
+        :param commit:              bool value to specify if commit should be done. Pass True to commit.
         :return:                    last error message or empty string if no errors occurred.
         """
         chk_values, where_group_order, bind_vars = _rebind(chk_values, where_group_order, bind_vars)
@@ -486,7 +486,7 @@ class DbBase(SystemConnectorBase, ABC):
 
     def insert(self, table_name: str, col_values: Dict[str, Any], returning_column: str = '',
                commit: bool = False) -> str:
-        """ execute an INSERT command for to add one record to a database table.
+        """ execute an INSERT command to add one record to a database table.
 
         :param table_name:          name of the database table.
         :param col_values:          dict of inserted column values with the column name as key.
@@ -509,7 +509,7 @@ class DbBase(SystemConnectorBase, ABC):
                                     Passing an empty string results in a SELECT statement without the FROM keyword.
         :param cols:                sequence of the column names that will be selected and included in the resulting
                                     data-rows.
-        :param chk_values:          dict of column names/values for to identify selected record(s).
+        :param chk_values:          dict of column names/values to identify selected record(s).
         :param where_group_order:   extra sql added after the WHERE clause (merged with chk_values by :meth:`._rebind`).
                                     This string can include additional WHERE expressions with extra bind variables,
                                     ORDER BY and GROUP BY expressions. These special/extra bind variables have to be
@@ -537,7 +537,7 @@ class DbBase(SystemConnectorBase, ABC):
 
         :param table_name:          name of the database table.
         :param col_values:          dict of inserted/updated column values with the column name as key.
-        :param chk_values:          dict of column names/values for to identify affected record(s).
+        :param chk_values:          dict of column names/values to identify affected record(s).
                                     If not passed then the first name/value of :paramref:`~update.col_values` is
                                     used as primary key check/filter value.
         :param where_group_order:   extra sql added after the WHERE clause (merged with chk_values by :meth:`._rebind`).
@@ -576,7 +576,7 @@ class DbBase(SystemConnectorBase, ABC):
 
         :param table_name:          name of the database table.
         :param col_values:          dict of inserted/updated column values with the column name as key.
-        :param chk_values:          dict of column names/values for to identify affected record(s), also used for to
+        :param chk_values:          dict of column names/values to identify affected record(s), also used to
                                     check if record already exists (and data has to updated instead of inserted).
                                     If not passed then the first name/value of col_values is used as primary key
                                     check/filter value.
