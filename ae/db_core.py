@@ -120,7 +120,7 @@ from ae.lockname import NamedLocks                              # type: ignore  
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.2.13'
+__version__ = '0.3.13'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character to mark a bind variable in a sql query
@@ -135,8 +135,8 @@ def connect_args_from_params(conn_params: Dict[str, Any]) -> Tuple[Dict[str, str
     :param conn_params:     connection params dict.
     :return:                tuple of credentials dict and features list.
     """
-    credentials = dict()
-    features = list()
+    credentials = {}
+    features = []
     for arg_name, arg_val in conn_params.items():
         if isinstance(arg_val, str):
             credentials[arg_name] = arg_val
@@ -168,7 +168,7 @@ def _prepare_in_clause(sql: str, bind_vars: Optional[Dict[str, Any]] = None,
     :param additional_col_values:   additional bind variables.
     :return:                        tuple of adapted query string and joined bind variables.
     """
-    new_bind_vars = deepcopy(additional_col_values or dict())
+    new_bind_vars = deepcopy(additional_col_values or {})
     if bind_vars:
         for key, val in bind_vars.items():
             if isinstance(val, list):  # expand IN clause bind list variable to separate bind variables
@@ -210,7 +210,7 @@ def _rebind(chk_values: Optional[Dict[str, Any]] = None,
                                 in :paramref:`~_rebind.where_group_order` argument).
     :return:                    tuple of corrected/rebound values of chk_values, where_group_order and bind_vars.
     """
-    rebound_vars: Dict[str, Any] = dict()  # use new instance to not change callers bind_vars dict
+    rebound_vars: Dict[str, Any] = {}  # use new instance to not change callers bind_vars dict
 
     if extra_bind is not None:
         rebound_vars.update(extra_bind)
@@ -392,7 +392,7 @@ class DbBase(SystemConnectorBase, ABC):
         :return:        empty list on error or if query result is empty, else a list of database rows.
         """
         self.last_err_msg = ""
-        rows: Sequence = list()
+        rows: Sequence = []
         try:
             assert self.curs is not None, f"fetch_all(): cursor is not initialized for {self}"      # mypy
             rows = self.curs.fetchall()
@@ -667,7 +667,7 @@ class DbBase(SystemConnectorBase, ABC):
         :return:    list of column names - order by column index.
         """
         curs_desc = self.cursor_description()
-        col_names = list()
+        col_names = []
         if curs_desc:
             for col_desc in curs_desc:
                 col_names.append(col_desc[0])

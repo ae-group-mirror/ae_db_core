@@ -48,7 +48,7 @@ class XxCurs:
     def __init__(self, conn):
         self.conn_obj = conn
         self.exec_sql = ""
-        self.exec_bind_vars = dict()
+        self.exec_bind_vars = {}
 
     def callproc(self, proc_name, proc_args):
         """ Curs.callproc """
@@ -122,7 +122,7 @@ def xx(system):
 
 class TestHelpers:
     def test_connect_args_from_params_empty(self):
-        params = dict()
+        params = {}
         credentials, features = connect_args_from_params(params)
         assert isinstance(credentials, dict)
         assert len(credentials) == 0
@@ -164,7 +164,7 @@ class TestHelpers:
         assert bind == dict(d_0=1, d_1=2)
 
     def test_rebind_ensure_nonempty_chk(self):
-        chk = dict()
+        chk = {}
         wgo = " GROUP BY x ORDER BY y"
         bdv = dict(d=2)
         ebd = dict(e=3)
@@ -176,16 +176,16 @@ class TestHelpers:
     def test_rebind_ensure_nonempty_wgo(self):
         chk = dict(d=1)
         wgo = ""
-        bdv = dict()
+        bdv = {}
         new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
         assert new_chk is chk
         assert f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d" in new_wgo
         assert new_bdv == {CHK_BIND_VAR_PREFIX + 'd': 1}
 
     def test_rebind_ensure_nonempty_wgo_without_chk(self):
-        chk = dict()
+        chk = {}
         wgo = ""
-        bdv = dict()
+        bdv = {}
         new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
         assert new_chk is chk
         assert new_wgo != ""    # 1=1
@@ -194,7 +194,7 @@ class TestHelpers:
     def test_rebind_chk_into_order_wgo(self):
         chk = dict(d=1)
         wgo = "order by x"
-        bdv = dict()
+        bdv = {}
         new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
         bdn = f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d"
         assert new_chk is chk
@@ -205,7 +205,7 @@ class TestHelpers:
     def test_rebind_chk_into_group_wgo(self):
         chk = dict(d=1)
         wgo = "group by x"
-        bdv = dict()
+        bdv = {}
         new_chk, new_wgo, new_bdv = _rebind(chk, wgo, bdv)
         bdn = f"{NAMED_BIND_VAR_PREFIX}{CHK_BIND_VAR_PREFIX}d"
         assert new_chk is chk
@@ -347,7 +347,7 @@ class TestBaseDbStubConnected:
         assert xx.last_err_msg == ""
 
     def test_call_proc(self, xx):
-        ret = dict()
+        ret = {}
         xx.call_proc(PROC_NAME, PROC_ARGS, ret_dict=ret)
         assert xx.last_err_msg == ""
         cur, prn, pra = ret['return']
