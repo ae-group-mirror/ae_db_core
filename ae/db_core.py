@@ -115,12 +115,12 @@ from copy import deepcopy
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import urllib.parse
 
-from ae.inspector import try_eval                               # type: ignore  # for mypy
+from ae.dynamicod import try_eval                               # type: ignore  # for mypy
 from ae.lockname import NamedLocks                              # type: ignore  # for mypy
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.3.13'
+__version__ = '0.3.14'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character to mark a bind variable in a sql query
