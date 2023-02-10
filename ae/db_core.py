@@ -120,7 +120,7 @@ from ae.lockname import NamedLocks                              # type: ignore  
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.3.14'
+__version__ = '0.3.15'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character to mark a bind variable in a sql query
