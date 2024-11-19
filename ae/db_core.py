@@ -120,7 +120,7 @@ from ae.lockname import NamedLocks                              # type: ignore  
 from ae.sys_core import SystemBase, SystemConnectorBase         # type: ignore  # for mypy
 
 
-__version__ = '0.3.15'
+__version__ = '0.3.16'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character to mark a bind variable in a sql query
@@ -245,7 +245,7 @@ class DbBase(SystemConnectorBase, ABC):
 
         **system**: instance of the related :class:`ae-sys_core.SystemBase` class.
 
-        **console_app**: instance of the :class:`application <ae.console_app.ConsoleApp>` using this database system.
+        **console_app**: instance of the :class:`application <ae.console.ConsoleApp>` using this database system.
 
         **last_err_msg**: the error message string of the last error or an empty string
         if no error occurred in the last database action/operation.
@@ -262,7 +262,7 @@ class DbBase(SystemConnectorBase, ABC):
                             any value will be interpreted as boolean True and that features can have any value that
                             can be specified as a literal (like int or even datetime).
 
-                            **console_app**: instance of the :class:`application <ae.console_app.ConsoleApp>`
+                            **console_app**: instance of the :class:`application <ae.console.ConsoleApp>`
                             using this database system.
         """
         super().__init__(system)    # init self.system and self.console_app
