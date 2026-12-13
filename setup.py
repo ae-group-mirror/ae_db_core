@@ -1,19 +1,18 @@
-# THIS FILE IS EXCLUSIVELY MAINTAINED by the project aedev.project_tpls v0.3.79
-""" setup of ae namespace module portion db_core: database connection and data manipulation base classes. """
-import sys
-# noinspection PyUnresolvedReferences
+# THIS FILE IS EXCLUSIVELY MAINTAINED by the project aedev.project_tpls v0.4.109
+""" setup of ae namespace /home/andi/src/ae_db_core portion db_core: . """
 import pathlib
-# noinspection PyUnresolvedReferences
+import sys
+from typing import Any
 import setuptools
 
 
 print("SetUp " + __name__ + ": " + sys.executable + str(sys.argv) + f" {sys.path=}")
 
-setup_kwargs = {
+setup_kwargs: dict[str, Any] = {
     'author': 'AndiEcker',
     'author_email': 'aecker2@gmail.com',
     'classifiers': [
-        'Development Status :: 3 - Alpha',
+        'Development Status :: 4 - Beta',
         'Natural Language :: English',
         'Operating System :: OS Independent',
         'Programming Language :: Python',
@@ -22,19 +21,19 @@ setup_kwargs = {
         'Topic :: Software Development :: Libraries :: Python Modules',
         'Typing :: Typed',
     ],
-    'description': 'ae namespace module portion db_core: database connection and data manipulation base classes',
+    'description': 'ae namespace /home/andi/src/ae_db_core portion db_core: ',
     'extras_require': {
         'dev': [
-            'aedev_project_tpls',
             'ae_ae',
+            'aedev_project_tpls',
             'anybadge',
             'flake8',
             'mypy',
             'pylint',
             'pytest',
             'pytest-cov',
-            'typing',
             'types-setuptools',
+            'typing',
         ],
         'docs': [],
         'tests': [
@@ -49,9 +48,9 @@ setup_kwargs = {
         ],
     },
     'install_requires': [
+        'ae_app_log',
         'ae_dynamicod',
         'ae_lockname',
-        'ae_sys_core',
     ],
     'keywords': [
         'configuration',
@@ -77,10 +76,10 @@ setup_kwargs = {
     },
     'python_requires': '>=3.12',
     'url': 'https://gitlab.com/ae-group/ae_db_core',
-    'version': '0.3.17',
+    'version': '0.4.17',
     'zip_safe': True,
 }
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     setuptools.setup(**setup_kwargs)
-    pass
+    ...

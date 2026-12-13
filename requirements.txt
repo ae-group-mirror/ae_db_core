@@ -1,4 +1,4 @@
-# dependencies of the db_core portion
+# dependencies of the db_core portion (ae_lockname requires ae_core)
+ae_app_log
 ae_dynamicod
 ae_lockname
-ae_sys_core
