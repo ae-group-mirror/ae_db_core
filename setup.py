@@ -1,5 +1,5 @@
-# THIS FILE IS EXCLUSIVELY MAINTAINED by the project aedev.project_tpls v0.4.109
-""" setup of ae namespace /home/andi/src/ae_db_core portion db_core: . """
+# THIS FILE IS EXCLUSIVELY MAINTAINED by the project aedev.project_tpls v0.4.110
+""" setup of ae namespace module portion db_core: database connection and data manipulation base class API. """
 import pathlib
 import sys
 from typing import Any
@@ -21,7 +21,7 @@ setup_kwargs: dict[str, Any] = {
         'Topic :: Software Development :: Libraries :: Python Modules',
         'Typing :: Typed',
     ],
-    'description': 'ae namespace /home/andi/src/ae_db_core portion db_core: ',
+    'description': 'ae namespace module portion db_core: database connection and data manipulation base class API',
     'extras_require': {
         'dev': [
             'ae_ae',
@@ -76,7 +76,7 @@ setup_kwargs: dict[str, Any] = {
     },
     'python_requires': '>=3.12',
     'url': 'https://gitlab.com/ae-group/ae_db_core',
-    'version': '0.4.17',
+    'version': '0.4.18',
     'zip_safe': True,
 }
 
