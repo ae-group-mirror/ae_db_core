@@ -1,16 +1,16 @@
 <!-- THIS FILE IS EXCLUSIVELY MAINTAINED by the project ae.ae v0.3.110 -->
 <!-- THIS FILE IS EXCLUSIVELY MAINTAINED by the project aedev.namespace_root_tpls v0.3.33 -->
-# db_core 0.4.17
+# db_core 0.4.18
 
 [![GitLab develop](https://img.shields.io/gitlab/pipeline/ae-group/ae_db_core/develop?logo=python)](
     https://gitlab.com/ae-group/ae_db_core)
 [![LatestPyPIrelease](
-    https://img.shields.io/gitlab/pipeline/ae-group/ae_db_core/release0.4.17?logo=python)](
-    https://gitlab.com/ae-group/ae_db_core/-/tree/release0.4.17)
+    https://img.shields.io/gitlab/pipeline/ae-group/ae_db_core/release0.4.18?logo=python)](
+    https://gitlab.com/ae-group/ae_db_core/-/tree/release0.4.18)
 [![PyPIVersions](https://img.shields.io/pypi/v/ae_db_core)](
     https://pypi.org/project/ae-db-core/#history)
 
->ae namespace /home/andi/src/ae_db_core portion db_core: .
+>ae namespace module portion db_core: database connection and data manipulation base class API.
 
 [![Coverage](https://ae-group.gitlab.io/ae_db_core/coverage.svg)](
     https://ae-group.gitlab.io/ae_db_core/coverage/index.html)

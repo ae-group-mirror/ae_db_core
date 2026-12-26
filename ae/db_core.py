@@ -12,7 +12,7 @@ from ae.dynamicod import try_eval                                   # type: igno
 from ae.lockname import NamedLocks                                  # type: ignore
 
 
-__version__ = '0.4.17'
+__version__ = '0.4.18'
 
 
 NAMED_BIND_VAR_PREFIX: str = ':'        #: character to mark a bind variable in a sql query
